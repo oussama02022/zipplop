@@ -4,7 +4,7 @@ import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer
 import com.badlogic.gdx.math.MathUtils
 
-/** All drawing is done with shapes, so there are no image files to manage. */
+/** Simple shapes: HUD, weather, hats and the parts that are not painted yet. */
 class Art(private val s: ShapeRenderer) {
     private val tmp = Color()
 
@@ -46,38 +46,8 @@ class Art(private val s: ShapeRenderer) {
             for (i in 0..2) s.rectLine(x - 14f, GROUND - sink + i * 4f, x + 14f, GROUND - sink + i * 4f + 3f, 2.5f)
             color(Color.RED)
             roundRect(x - 22f, GROUND + 11f - sink, 44f, 8f, 4f)
-        } else {
-            color(Color.GOLD, 0.55f + 0.35f * MathUtils.sin(time * 4f))
-            roundRect(x - 12f, GROUND - 4f - sink, 24f, 5f, 2.5f)
-        }
-        p.orb?.let {
-            val oy = GROUND + 70f + 6f * MathUtils.sin(time * 3f + p.baseX)
-            color(it.color, 0.2f)
-            s.circle(p.x, oy, 26f + 3f * MathUtils.sin(time * 6f))
-            color(it.color)
-            s.circle(p.x, oy, 14f)
-            color(Color.WHITE, 0.8f)
-            s.circle(p.x - 4f, oy + 5f, 4f)
         }
         p.barrierX?.let { wall(it) }
-    }
-
-    fun coin(x: Float, y: Float, time: Float) {
-        val w = 8f + 16f * kotlin.math.abs(MathUtils.cos(time * 3f + x))
-        color(Color.valueOf("b9770e"))
-        s.ellipse(x - w / 2 - 2f, y - 14f, w + 4f, 28f, 20)
-        color(Color.GOLD)
-        s.ellipse(x - w / 2, y - 12f, w, 24f, 20)
-        color(Color.WHITE, 0.7f)
-        s.ellipse(x - w * 0.2f, y - 6f, w * 0.18f, 12f, 8)
-    }
-
-    /** Soft light; call while additive blending is on. */
-    fun glow(x: Float, y: Float, radius: Float, c: Color) {
-        for (i in 1..4) {
-            color(c, 0.06f)
-            s.circle(x, y, radius * i / 4f, 24)
-        }
     }
 
     /** One weather per world: fireflies, embers, rain, snow. No allocations per frame. */
@@ -113,7 +83,10 @@ class Art(private val s: ShapeRenderer) {
         }
     }
 
-    fun hat(x: Float, top: Float, eyeY: Float, hat: Hat) {
+    fun hat(x: Float, y: Float, squash: Float, hat: Hat) {
+        val h = 46f - 22f * squash
+        val top = y + h
+        val eyeY = y + h * 0.55f
         when (hat) {
             Hat.NONE -> {}
             Hat.CAP -> {
@@ -183,41 +156,10 @@ class Art(private val s: ShapeRenderer) {
         s.rect(x - 12f, GROUND + BARRIER_HEIGHT - 50f, 24f, 9f)
     }
 
-    fun face(x: Float, y: Float, squash: Float, time: Float, lookUp: Float, dizzy: Boolean, hat: Hat) {
-        val h = 46f - 22f * squash
-        // Eyes blink now and then
-        val eyeY = y + h * 0.55f
-        val blink = time % 3f > 2.87f
-        for (dx in floatArrayOf(-8f, 10f)) {
-            if (dizzy) {
-                color(Color.BLACK)
-                s.rectLine(x + dx - 4f, eyeY - 4f, x + dx + 4f, eyeY + 4f, 2.5f)
-                s.rectLine(x + dx - 4f, eyeY + 4f, x + dx + 4f, eyeY - 4f, 2.5f)
-            } else if (blink) {
-                color(Color.BLACK)
-                s.rect(x + dx - 5f, eyeY - 1f, 10f, 2.5f)
-            } else {
-                color(Color.WHITE)
-                s.circle(x + dx, eyeY, 6.5f)
-                color(Color.BLACK)
-                s.circle(x + dx + 2f, eyeY + lookUp * 2.5f, 3.5f)
-            }
-        }
-        // Smile, or a surprised mouth while in the air
-        color(Color.BLACK, 0.8f)
-        if (lookUp != 0f) s.circle(x + 1f, y + h * 0.27f, 4f, 12) else s.rectLine(x - 4f, y + h * 0.28f, x + 6f, y + h * 0.28f, 2.5f)
-        hat(x, y + h, eyeY, hat)
-    }
-
     fun shadow(x: Float, height: Float) {
         val k = 1f / (1f + height / 90f)
         color(Color.BLACK, 0.35f * k)
         s.ellipse(x - 24f * k, GROUND - 5f, 48f * k, 9f * k)
-    }
-
-    fun dot(x: Float, y: Float, r: Float, c: Color, alpha: Float) {
-        color(c, alpha)
-        s.circle(x, y, r)
     }
 
     fun powerBar(x: Float, y: Float, charge: Float) {

@@ -496,8 +496,8 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
         hud.apply(true)
         batch.projectionMatrix = hud.camera.combined
         batch.begin()
-        if (worldMix < 1f) scenery.background(batch, hud.worldWidth, hud.worldHeight, cameraX, THEMES[previousWorld], 1f)
-        scenery.background(batch, hud.worldWidth, hud.worldHeight, cameraX, theme, worldMix)
+        if (worldMix < 1f) scenery.background(batch, hud.worldWidth, hud.worldHeight, cameraX, clock, THEMES[previousWorld], 1f)
+        scenery.background(batch, hud.worldWidth, hud.worldHeight, cameraX, clock, theme, worldMix)
         batch.end()
         shapes.projectionMatrix = hud.camera.combined
         Gdx.gl.glEnable(GL20.GL_BLEND)
@@ -515,16 +515,14 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
         world.camera.update()
         batch.projectionMatrix = world.camera.combined
         batch.begin()
-        for (p in platforms) if (p.drop <= 900f) scenery.platform(batch, p, theme, p.x + art.shake(p, clock), art.sink(p))
+        for (p in platforms) if (p.drop <= 900f) scenery.platform(batch, p, theme, p.x + art.shake(p, clock), art.sink(p), clock)
         batch.end()
         shapes.projectionMatrix = world.camera.combined
         Gdx.gl.glEnable(GL20.GL_BLEND)
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         for (p in platforms) art.platform(p, clock)
-        for (p in platforms) if (p.coin) art.coin(p.x, GROUND + 38f, clock)
-        val color = power?.color ?: skin.color
-        for (d in trail) art.dot(d.x, d.y, 60f * d.life, color, d.life * 1.6f)
         if (platforms.any { x in it } && state != State.FALLING && state != State.DEAD) art.shadow(x, y - GROUND)
+        val color = power?.color ?: skin.color
         val squash = when (state) {
             State.CHARGING -> charge / 1.2f
             // Stretch with vertical speed while flying
@@ -536,27 +534,42 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
         val look = if (state == State.JUMPING) 1f else if (falling) -1f else 0f
         val dip = if (state == State.IDLE || state == State.CHARGING) 7f * MathUtils.sin(platforms[current].dip * MathUtils.PI) else 0f
         shapes.end()
+
         batch.begin()
-        scenery.jelly(batch, x, y - dip, squash, color)
+        for (p in platforms) {
+            if (p.drop > 900f) continue
+            p.orb?.let { scenery.orb(batch, it, p.x, GROUND + 70f + 6f * MathUtils.sin(clock * 3f + p.baseX), clock) }
+            if (p.coin) scenery.coin(batch, p.x, GROUND + 38f, clock)
+        }
+        for (d in trail) scenery.light(batch, d.x, d.y, 90f * d.life, color, minOf(1f, d.life * 2.4f))
+        val tuft = skin.hat == Hat.NONE || skin.hat == Hat.GLASSES
+        val sway = wobble * 60f + 5f * MathUtils.sin(clock * 2.2f)
+        scenery.jelly(batch, x, y - dip, squash, color, tuft, sway)
+        scenery.face(batch, x, y - dip, squash, clock, look, falling, state == State.CHARGING)
         batch.end()
+
         Gdx.gl.glEnable(GL20.GL_BLEND)
         shapes.begin(ShapeRenderer.ShapeType.Filled)
-        art.face(x, y - dip, squash, clock, look, falling, skin.hat)
-        for (q in particles) art.dot(q.x, q.y, 2f + 5f * q.life, q.color, minOf(1f, q.life * 2f))
+        art.hat(x, y - dip, squash, skin.hat)
         if (state == State.CHARGING) art.powerBar(x, y + 70f, charge)
         shapes.end()
 
-        // Glows use additive blending
-        Gdx.gl.glEnable(GL20.GL_BLEND)
-        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE)
-        shapes.begin(ShapeRenderer.ShapeType.Filled)
-        for (p in platforms) {
-            p.orb?.let { art.glow(p.x, GROUND + 70f, 55f, it.color) }
-            if (p.coin) art.glow(p.x, GROUND + 38f, 30f, Color.GOLD)
+        batch.begin()
+        for (q in particles) {
+            val alpha = minOf(1f, q.life * 2f)
+            scenery.light(batch, q.x, q.y, 4f + 10f * q.life, q.color, alpha)
+            scenery.star(batch, q.x, q.y, 5f + 14f * q.life, q.color, alpha)
         }
-        power?.let { art.glow(x, y + 22f, 70f, it.color) }
-        shapes.end()
-        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
+        // Glows use additive blending
+        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE)
+        for (p in platforms) {
+            if (p.drop > 900f) continue
+            p.orb?.let { scenery.light(batch, p.x, GROUND + 70f, 46f, it.color, 0.45f) }
+            if (p.coin) scenery.light(batch, p.x, GROUND + 38f, 28f, Color.GOLD, 0.4f)
+        }
+        power?.let { scenery.light(batch, x, y + 22f, 62f, it.color, 0.45f) }
+        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
+        batch.end()
 
         drawHud()
     }
@@ -601,11 +614,16 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
             shapes.end()
             batch.projectionMatrix = hud.camera.combined
             batch.begin()
-            for ((i, s) in Skin.values().withIndex()) scenery.jelly(batch, w / 2 - 145f, shopRow(i) - 28f, 0f, s.color)
+            for ((i, s) in Skin.values().withIndex()) {
+                val jx = w / 2 - 145f
+                val jy = shopRow(i) - 28f
+                scenery.jelly(batch, jx, jy, 0f, s.color, s.hat == Hat.NONE || s.hat == Hat.GLASSES, 0f)
+                scenery.face(batch, jx, jy, 0f, clock, 0f, false, false)
+            }
             batch.end()
             Gdx.gl.glEnable(GL20.GL_BLEND)
             shapes.begin(ShapeRenderer.ShapeType.Filled)
-            for ((i, s) in Skin.values().withIndex()) art.face(w / 2 - 145f, shopRow(i) - 28f, 0f, clock, 0f, false, s.hat)
+            for ((i, s) in Skin.values().withIndex()) art.hat(w / 2 - 145f, shopRow(i) - 28f, 0f, s.hat)
         }
         if (state == State.PAUSED) art.fade(w, h, 0.55f)
         if (fade > 0f) art.fade(w, h, fade)

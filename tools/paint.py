@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Paints the nature layers of the game (original art, generated). Run from the repo root."""
+"""Paints all the game art (original, generated): backgrounds here, sprites in sprites.py. Run from the repo root."""
 import math, random
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
+import sprites
 
 OUT = "app/src/main/assets/"
 W = H = 1024
@@ -170,97 +171,6 @@ def forest_band(name, v, which):
     img = mist(img, fog, 640 if not near else 920, 1000, 0.75 if not near else 0.3)
     wrap_blur(img, 1.6 if near else 0.8).save(OUT + f"{name}_{which}.png", optimize=True)
 
-def pillar(i):
-    """Rock column, lit from the left, with cracks, moss and vines."""
-    w, h = 192, 768
-    rng = random.Random(i)
-    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
-    n = noise(w, h, 48, i * 5 + 1) * 0.5 + noise(w, h, 16, i * 5 + 2) * 0.32 + noise(w, h, 5, i * 5 + 3) * 0.18
-    base = np.array(rgb("8a7563"), np.float32)
-    a = base * (0.62 + n * 0.75)[..., None]
-    light = 1.18 - 0.62 * (x / w) ** 1.4 - 0.25 * (y / h)
-    a *= light[..., None]
-    img = Image.fromarray(a.clip(0, 255).astype(np.uint8), "RGB").convert("RGBA")
-    d = ImageDraw.Draw(img, "RGBA")
-    row = 20.0
-    while row < h:                               # stone blocks
-        step = rng.uniform(55, 105)
-        pts = [(px, row + rng.uniform(-7, 7)) for px in range(0, w + 24, 24)]
-        d.line(pts, fill=(35, 24, 20, 190), width=5)
-        d.line([(px, py + 5) for px, py in pts], fill=(255, 238, 205, 38), width=3)
-        cx = rng.uniform(30, w - 30)
-        d.line([(cx, row), (cx + rng.uniform(-14, 14), row + step * 0.5), (cx + rng.uniform(-14, 14), row + step)],
-               fill=(35, 24, 20, 150), width=4)
-        row += step
-    for _ in range(11):                          # moss patches
-        mx, my = rng.random() * w, rng.random() ** 2 * h * 0.6
-        for _ in range(45):
-            px, py, r = mx + rng.gauss(0, 12), my + rng.gauss(0, 8), rng.uniform(2, 5)
-            d.ellipse([px - r, py - r, px + r, py + r], fill=mix(rgb("2f5a25"), rgb("8db844"), rng.random()) + (210,))
-    for _ in range(3):                           # hanging vines
-        px, py = rng.uniform(10, w - 10), 0.0
-        for _ in range(rng.randint(12, 38)):
-            nx, ny = px + rng.uniform(-4, 4), py + 9
-            d.line([(px, py), (nx, ny)], fill=(46, 80, 34, 255), width=3)
-            side = rng.choice([-1, 1])
-            d.ellipse([nx + side * 2 - 6, ny - 3, nx + side * 2 + 6, ny + 4], fill=mix(rgb("3f6f2a"), rgb("9cc24a"), rng.random()) + (255,))
-            px, py = nx, ny
-    mask = Image.new("L", (w, h), 0); md = ImageDraw.Draw(mask)
-    left = [(rng.uniform(0, 11), yy) for yy in range(0, h + 32, 32)]
-    right = [(w - rng.uniform(1, 12), yy) for yy in range(0, h + 32, 32)]
-    md.polygon(left + right[::-1], fill=255)
-    img.putalpha(mask)
-    img.save(OUT + f"rock{i}.png", optimize=True)
-
-def grass(out="grass.png", snow=False):
-    """Grassy cap. The walking surface is 40 px below the top of the image."""
-    w, h = 256, 96
-    rng = random.Random(9); img = layer(w, h); d = ImageDraw.Draw(img)
-    d.rounded_rectangle([2, 38, w - 2, 66], 13, fill=rgb("4f8a2c") + (255,))
-    for _ in range(520):
-        x, y = rng.uniform(8, w - 8), rng.uniform(40, 70)
-        c = mix(rgb("2f6322"), rgb("a8d24a"), max(0, min(1, (66 - y) / 30 + rng.uniform(-0.25, 0.25))))
-        r = rng.uniform(2.5, 5)
-        d.ellipse([x - r, y - r * 0.8, x + r, y + r * 0.8], fill=c + (255,))
-    for _ in range(230):                         # blades up and hanging down
-        x = rng.uniform(6, w - 6); c = mix(rgb("3c7426"), rgb("c4e45c"), rng.random()) + (255,)
-        d.line([(x, 44), (x + rng.uniform(-5, 5), rng.uniform(27, 40))], fill=c, width=2)
-        if rng.random() < 0.45:
-            d.line([(x, 62), (x + rng.uniform(-4, 4), rng.uniform(70, 92))], fill=mix(c[:3], (20, 50, 20), 0.45) + (255,), width=2)
-    for _ in range(9):                           # little flowers
-        x, y = rng.uniform(16, w - 16), rng.uniform(33, 46)
-        col = rng.choice(["ffffff", "ffd94a", "ff8fb0"])
-        d.ellipse([x - 3.5, y - 3.5, x + 3.5, y + 3.5], fill=rgb(col) + (255,))
-        d.ellipse([x - 1.3, y - 1.3, x + 1.3, y + 1.3], fill=(230, 140, 20, 255))
-    if snow:
-        a = np.asarray(img, dtype=np.float32).copy()
-        k = np.clip((70 - np.arange(h)) / 24, 0, 1)[:, None, None]
-        lum = a[..., :3].mean(axis=2, keepdims=True)
-        white = np.clip(np.array([190.0, 208, 232]) + lum * 0.4, 0, 255)
-        a[..., :3] = a[..., :3] * (1 - k) + white * k
-        img = Image.fromarray(a.astype(np.uint8), "RGBA")
-    img.save(OUT + out, optimize=True)
-
-def jelly():
-    """Grey shaded body (tinted per skin in the game) and a separate glossy highlight."""
-    s = 256
-    y, x = np.mgrid[0:s, 0:s].astype(np.float32)
-    u, v = (x - 128) / 122, (y - 128) / 122
-    # a little flatter at the bottom, like a resting drop
-    r = np.sqrt(u * u + (v * np.where(v > 0, 1.08, 1.0)) ** 2)
-    light = np.clip(1.08 - np.hypot(u + 0.35, v + 0.42) * 0.38, 0.45, 1)
-    rim = np.clip((r - 0.78) / 0.22, 0, 1)
-    under = np.exp(-(((u - 0.15) / 0.55) ** 2 + ((v - 0.66) / 0.2) ** 2)) * 0.3
-    g = np.clip((light * (1 - rim * 0.45) + under) * 255, 0, 255)
-    alpha = np.clip((1 - r) * 90, 0, 1) * 255
-    Image.fromarray(np.dstack([g, g, g, alpha]).astype(np.uint8), "RGBA").save(OUT + "jelly.png")
-    spot = np.exp(-((((u + 0.42) * 0.8 + (v + 0.48) * 0.6) / 0.14) ** 2 + (((v + 0.48) * 0.8 - (u + 0.42) * 0.6) / 0.25) ** 2) ** 1.5)
-    dot = np.exp(-(((u - 0.45) / 0.07) ** 2 + ((v - 0.5) / 0.07) ** 2)) * 0.5
-    a = np.clip((spot * 0.95 + dot) * 255, 0, 255) * (alpha / 255)
-    white = np.full((s, s), 255)
-    Image.fromarray(np.dstack([white, white, white, a]).astype(np.uint8), "RGBA").save(OUT + "shine.png")
-
 for name, v in WORLDS.items():
     sky(name, v); far(name, v); forest_band(name, v, "mid"); forest_band(name, v, "near")
-for i in range(3): pillar(i)
-grass(); grass("grass_snow.png", True); jelly()
+sprites.build(OUT)  # hero, platforms, pickups, effects
