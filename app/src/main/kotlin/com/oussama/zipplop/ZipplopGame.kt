@@ -38,7 +38,6 @@ class ZipplopGame : ApplicationAdapter() {
     private var score = 0
     private var best = 0
     private var power: Power? = null
-    private var iceJumps = 0
     private var current = 0
     private var startY = GROUND
     private var arc = JUMP_HEIGHT
@@ -68,6 +67,10 @@ class ZipplopGame : ApplicationAdapter() {
     private var fade = 1f
     private var wobble = 0f
     private var wobbleSpeed = 0f
+    private var made = 0
+    private var uses = 0
+    private var mission = Mission.PERFECT
+    private var progress = 0
 
     override fun create() {
         shapes = ShapeRenderer()
@@ -84,6 +87,8 @@ class ZipplopGame : ApplicationAdapter() {
         coins = saved.getInteger("coins", 0)
         skin = Skin.values().firstOrNull { it.name == saved.getString("skin", "LIME") } ?: Skin.LIME
         Gdx.input.setCatchKey(Input.Keys.BACK, true)
+        mission = Mission.values()[saved.getInteger("mission", 0) % Mission.values().size]
+        progress = saved.getInteger("progress", 0)
         for (name in listOf("jump", "land", "perfect", "burn", "power", "die", "coin")) {
             sounds[name] = Gdx.audio.newSound(Gdx.files.internal("$name.wav"))
         }
@@ -95,6 +100,7 @@ class ZipplopGame : ApplicationAdapter() {
 
     private fun reset() {
         platforms.clear()
+        made = 0
         platforms.add(Platform(0f, 130f))
         repeat(6) { addPlatform() }
         state = State.IDLE
@@ -118,17 +124,26 @@ class ZipplopGame : ApplicationAdapter() {
         val gap = MathUtils.random(50f, 170f)
         val next = Platform(last.x + last.w / 2 + gap + w / 2, w)
         // Orbs and walls stay on still platforms, so a wall never gets covered
-        if (platforms.size > 2 && last.orb == null && last.range == 0f && MathUtils.randomBoolean(0.25f)) {
+        made++
+        val free = made > 2 && last.orb == null && last.kind == Kind.NORMAL
+        if (free && last.range == 0f && MathUtils.randomBoolean(0.22f)) {
             // A fire orb, followed by a wall that needs it
             last.orb = Power.FIRE
             last.coin = false
             next.barrierX = last.x + last.w / 2 + gap / 2
-        } else if (platforms.size > 2 && last.orb == null && MathUtils.randomBoolean(0.2f)) {
-            last.orb = if (MathUtils.randomBoolean()) Power.RUBBER else Power.ICE
+        } else if (free && MathUtils.randomBoolean(0.25f)) {
+            last.orb = listOf(Power.RUBBER, Power.ICE, Power.SHIELD, Power.MAGNET).random()
             last.coin = false
-        } else if (platforms.size > 8 && MathUtils.randomBoolean(0.3f)) {
-            next.range = 25f
-            next.phase = MathUtils.random(MathUtils.PI2)
+        }
+        // Special platforms appear gradually
+        val roll = MathUtils.random()
+        if (next.barrierX == null) {
+            if (made > 6 && roll < 0.15f) next.kind = Kind.CRUMBLE
+            else if (made > 4 && roll < 0.25f) next.kind = Kind.SPRING
+            else if (made > 8 && roll < 0.5f) {
+                next.range = 25f
+                next.phase = MathUtils.random(MathUtils.PI2)
+            }
         }
         next.coin = MathUtils.randomBoolean(0.35f)
         platforms.add(next)
@@ -171,6 +186,8 @@ class ZipplopGame : ApplicationAdapter() {
         val prefs = Gdx.app.getPreferences("zipplop")
         prefs.putInteger("coins", coins)
         prefs.putString("skin", skin.name)
+        prefs.putInteger("mission", mission.ordinal)
+        prefs.putInteger("progress", progress)
         prefs.flush()
     }
 
@@ -226,9 +243,20 @@ class ZipplopGame : ApplicationAdapter() {
     }
 
     private fun movePlatforms(dt: Float) {
-        if (power == Power.ICE) return
         for ((i, p) in platforms.withIndex()) {
-            if (p.range == 0f) continue
+            p.dip = maxOf(0f, p.dip - dt * 4f)
+            if (p.crumble > 0f) {
+                p.crumble = maxOf(0f, p.crumble - dt)
+                if (p.crumble == 0f) {
+                    burst(p.x, GROUND, Color.TAN, 18)
+                    if (i == current && (state == State.IDLE || state == State.CHARGING)) {
+                        state = State.FALLING
+                        fallSpeed = 0f
+                    }
+                }
+            }
+            if (p.gone) p.drop += 900f * dt
+            if (p.range == 0f || power == Power.ICE) continue
             val old = p.x
             p.phase += dt * 1.8f
             p.x = p.baseX + p.range * MathUtils.sin(p.phase)
@@ -286,7 +314,8 @@ class ZipplopGame : ApplicationAdapter() {
             State.FALLING -> {
                 fallSpeed += 2000f * dt
                 y -= fallSpeed * dt
-                if (y < -200f) die()
+                if (power == Power.SHIELD && y < 0f) rescue()
+                else if (y < -200f) die()
             }
             State.DEAD -> {
                 deadTime += dt
@@ -314,6 +343,41 @@ class ZipplopGame : ApplicationAdapter() {
         shake = maxOf(0f, shake - dt * 30f)
         blendTheme(minOf(1f, 2f * dt))
         cameraX = MathUtils.lerp(cameraX, x + 140f, minOf(1f, 6f * dt))
+    }
+
+    // The shield puts the jelly back on a safe platform
+    private fun rescue() {
+        power = null
+        if (platforms[current].gone) current++
+        val p = platforms[current]
+        platforms.getOrNull(current + 1)?.barrierX = null
+        x = p.x
+        y = GROUND
+        state = State.IDLE
+        burst(x, y, Color.WHITE, 30)
+        popups.add(Popup("SAVED!", x, y + 100f, Color.WHITE))
+        play("power")
+    }
+
+    private fun advance(type: Mission, amount: Int = 1) {
+        if (mission != type) return
+        progress += amount
+        if (progress < mission.goal) return
+        coins += MISSION_REWARD
+        popups.add(Popup("MISSION DONE +$MISSION_REWARD COINS", x, y + 150f, Color.GOLD))
+        play("perfect")
+        progress = 0
+        mission = Mission.values()[(mission.ordinal + 1) % Mission.values().size]
+    }
+
+    private fun takeCoin(p: Platform) {
+        if (!p.coin) return
+        p.coin = false
+        coins++
+        burst(p.x, GROUND + 38f, Color.GOLD, 8)
+        popups.add(Popup("+1 COIN", p.x, GROUND + 70f, Color.GOLD))
+        play("coin")
+        advance(Mission.COINS)
     }
 
     private fun jump(dt: Float) {
@@ -347,7 +411,7 @@ class ZipplopGame : ApplicationAdapter() {
     }
 
     private fun land() {
-        val to = platforms.indexOfFirst { x in it }
+        val to = platforms.indexOfFirst { x in it && !it.gone }
         if (to < 0) {
             state = State.FALLING
             fallSpeed = 300f
@@ -357,18 +421,22 @@ class ZipplopGame : ApplicationAdapter() {
         bounce = 1f
         wobbleSpeed = 9f
         val p = platforms[to]
+        p.dip = 1f
+        burst(x, y, Color.LIGHT_GRAY, 5)
         val advanced = to > current
         current = to
         if (!advanced) {
             play("land")
             return
         }
-        if (power == Power.ICE && --iceJumps <= 0) power = null
+        if ((power == Power.ICE || power == Power.MAGNET) && --uses <= 0) power = null
+        advance(Mission.JUMPS)
         if (kotlin.math.abs(x - p.x) < 12f) {
             combo++
             // Perfect landings in a row are worth more
             val points = minOf(1 + combo, 5)
             score += points
+            advance(Mission.PERFECT)
             popups.add(Popup(if (combo > 1) "PERFECT x$combo  +$points" else "PERFECT +$points", x, y + 80f, Color.GOLD))
             burst(x, y, Color.GOLD, 20)
             play("perfect")
@@ -379,22 +447,29 @@ class ZipplopGame : ApplicationAdapter() {
             burst(x, y, Color.LIGHT_GRAY, 6)
             play("land")
         }
-        if (p.coin) {
-            p.coin = false
-            coins++
-            popups.add(Popup("+1 COIN", x, y + 45f, Color.GOLD))
-            burst(x, y + 30f, Color.GOLD, 8)
-            play("coin")
-        }
+        takeCoin(p)
         p.orb?.let {
             power = it
-            iceJumps = 3
+            uses = if (it == Power.MAGNET) 5 else 3
             p.orb = null
             popups.add(Popup("${it.name}!", x, y + 120f, it.color))
             burst(x, y + 30f, it.color, 16)
             play("power")
         }
-        while (platforms.size - to < 6) addPlatform()
+        // The magnet also pulls the coins ahead
+        if (power == Power.MAGNET) for (i in 1..2) platforms.getOrNull(to + i)?.let { takeCoin(it) }
+        while (platforms.size - current < 7) addPlatform()
+        // Drop platforms left far behind, so long games stay fast
+        while (current > 3) {
+            platforms.removeAt(0)
+            current--
+        }
+        if (p.kind == Kind.CRUMBLE && p.crumble < 0f) p.crumble = CRUMBLE_TIME
+        if (p.kind == Kind.SPRING) {
+            val target = platforms[current + 1]
+            startJump(target.x - x, 230f)
+            popups.add(Popup("BOING!", x, y + 130f, Color.RED))
+        }
     }
 
     private fun die() {
@@ -443,13 +518,15 @@ class ZipplopGame : ApplicationAdapter() {
         if (platforms.any { x in it } && state != State.FALLING && state != State.DEAD) art.shadow(x, y - GROUND)
         val squash = when (state) {
             State.CHARGING -> charge / 1.2f
-            State.JUMPING -> -0.25f
+            // Stretch with vertical speed while flying
+            State.JUMPING -> -0.4f * kotlin.math.abs(1f - 2f * minOf(time / JUMP_TIME, 1f))
             State.MENU, State.IDLE -> 0.06f * MathUtils.sin(clock * 4f) + bounce * MathUtils.sin(bounce * 9f) * 0.5f
             else -> 0f
         } + wobble * 0.5f
         val falling = state == State.FALLING || state == State.DEAD
         val look = if (state == State.JUMPING) 1f else if (falling) -1f else 0f
-        art.jelly(x, y, squash, color, clock, look, falling, skin.hat)
+        val dip = if (state == State.IDLE || state == State.CHARGING) 7f * MathUtils.sin(platforms[current].dip * MathUtils.PI) else 0f
+        art.jelly(x, y - dip, squash, color, clock, look, falling, skin.hat)
         for (q in particles) art.dot(q.x, q.y, 2f + 5f * q.life, q.color, minOf(1f, q.life * 2f))
         if (state == State.CHARGING) art.powerBar(x, y + 70f, charge)
         shapes.end()
@@ -493,6 +570,7 @@ class ZipplopGame : ApplicationAdapter() {
         shapes.projectionMatrix = hud.camera.combined
         Gdx.gl.glEnable(GL20.GL_BLEND)
         shapes.begin(ShapeRenderer.ShapeType.Filled)
+        if (playing) art.progress(w / 2, h - 178f, 160f, progress.toFloat() / mission.goal)
         if (state == State.DEAD) art.panel(w / 2 - 180f, h / 2 - 20f, 360f, 280f, 0.6f)
         art.speaker(w - 50f, h - 60f, muted)
         if (playing) art.pauseIcon(50f, h - 60f)
@@ -515,11 +593,11 @@ class ZipplopGame : ApplicationAdapter() {
         batch.begin()
         when (state) {
             State.MENU -> {
-                text("ZIPPLOP", w / 2, h - 170f, 80f, Color.LIME)
-                text("HOLD TO CHARGE, RELEASE TO JUMP", w / 2, h - 270f, 19f, Color.WHITE)
-                text("TAP TO PLAY", w / 2, h / 2 + 80f, 34f, Color.GOLD, 0.6f + 0.4f * MathUtils.sin(clock * 5f))
-                text("BEST $best", w / 2, h - 320f, 24f, Color.WHITE)
-                text("COINS $coins", w / 2, h - 355f, 24f, Color.GOLD)
+                text("ZIPPLOP", w / 2, h - 210f, 80f, Color.LIME)
+                text("HOLD TO CHARGE, RELEASE TO JUMP", w / 2, h - 310f, 19f, Color.WHITE)
+                text("TAP TO PLAY", w / 2, h - 455f, 34f, Color.GOLD, 0.6f + 0.4f * MathUtils.sin(clock * 5f))
+                text("BEST $best", w / 2, h - 355f, 24f, Color.WHITE)
+                text("COINS $coins", w / 2, h - 390f, 24f, Color.GOLD)
                 text("SKINS", w / 2, 162f, 30f, Color.WHITE)
             }
             State.SHOP -> {
@@ -546,7 +624,11 @@ class ZipplopGame : ApplicationAdapter() {
             else -> {
                 text("$score", w / 2, h - 50f, 64f, Color.WHITE)
                 text("BEST $best", w / 2, h - 122f, 20f, Color.WHITE, 0.7f)
-                power?.let { text(if (it == Power.ICE) "ICE $iceJumps" else it.name, w / 2, h - 155f, 24f, it.color) }
+                text("${mission.title} $progress/${mission.goal}", w / 2, h - 188f, 16f, Color.WHITE, 0.85f)
+                power?.let {
+                    val label = if (it == Power.ICE || it == Power.MAGNET) "${it.name} $uses" else it.name
+                    text(label, w / 2, h - 220f, 24f, it.color)
+                }
             }
         }
         batch.end()

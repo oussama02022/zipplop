@@ -31,3 +31,12 @@ adb shell input swipe $((W/2)) $((H/2)) $((W/2)) $((H/2)) 2500 &
 shot 4-charging 1
 wait
 shot 5-after-jump 3
+
+# Play many random jumps (and retries) to catch crashes
+for i in $(seq 1 60); do
+  adb shell input swipe $((W/2)) $((H/2)) $((W/2)) $((H/2)) $((200 + RANDOM % 500))
+  sleep 1
+  check
+  [ $((i % 12)) -eq 0 ] && shot "6-random-$i" 0
+done
+true

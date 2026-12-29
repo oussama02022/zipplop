@@ -18,10 +18,10 @@ class Art(private val s: ShapeRenderer) {
         s.rect(x + r, y, w - 2 * r, h)
         s.rect(x, y + r, r, h - 2 * r)
         s.rect(x + w - r, y + r, r, h - 2 * r)
-        s.circle(x + r, y + r, r)
-        s.circle(x + w - r, y + r, r)
-        s.circle(x + r, y + h - r, r)
-        s.circle(x + w - r, y + h - r, r)
+        s.arc(x + r, y + r, r, 180f, 90f, 10)
+        s.arc(x + w - r, y + r, r, 270f, 90f, 10)
+        s.arc(x + w - r, y + h - r, r, 0f, 90f, 10)
+        s.arc(x + r, y + h - r, r, 90f, 90f, 10)
     }
 
     fun sky(w: Float, h: Float, horizon: Float, scroll: Float, time: Float, theme: Theme) {
@@ -35,7 +35,7 @@ class Art(private val s: ShapeRenderer) {
         }
         // Moon with a halo
         val mx = w * 0.78f
-        val my = h - 190f
+        val my = h - 120f
         color(Color.WHITE, 0.07f)
         s.circle(mx, my, 62f)
         s.circle(mx, my, 48f)
@@ -61,8 +61,16 @@ class Art(private val s: ShapeRenderer) {
     }
 
     fun platform(p: Platform, time: Float, theme: Theme) {
-        val left = p.x - p.w / 2
-        val body = if (p.range > 0f) Color.ROYAL else theme.stone
+        if (p.drop > 900f) return
+        val shaking = if (p.crumble > 0f) MathUtils.sin(time * 60f) * 2.5f else 0f
+        val left = p.x - p.w / 2 + shaking
+        // Everything on this platform sinks with it
+        val sink = p.drop + 7f * MathUtils.sin(p.dip * MathUtils.PI)
+        val body = when {
+            p.kind == Kind.CRUMBLE -> Color.TAN
+            p.range > 0f -> Color.ROYAL
+            else -> theme.stone
+        }
         color(Color.BLACK, 0.25f)
         s.rect(left + 8f, -400f, p.w, GROUND + 390f)
         color(body)
@@ -87,9 +95,24 @@ class Art(private val s: ShapeRenderer) {
         }
         // Top ledge and centre target
         color(body, light = 0.3f)
-        roundRect(left - 5f, GROUND - 16f, p.w + 10f, 16f, 6f)
-        color(Color.GOLD, 0.6f + 0.4f * MathUtils.sin(time * 4f))
-        roundRect(p.x - 13f, GROUND - 6f, 26f, 6f, 3f)
+        roundRect(left - 5f, GROUND - 16f - sink, p.w + 10f, 16f, 6f)
+        if (p.kind == Kind.CRUMBLE) {
+            color(Color.BLACK, 0.6f)
+            for (i in 1..3) {
+                val cx = left + p.w * i / 4f
+                s.rectLine(cx, GROUND - sink, cx + 7f, GROUND - 9f - sink, 2f)
+                s.rectLine(cx + 7f, GROUND - 9f - sink, cx + 2f, GROUND - 18f - sink, 2f)
+            }
+        }
+        if (p.kind == Kind.SPRING) {
+            color(Color.LIGHT_GRAY)
+            for (i in 0..2) s.rectLine(p.x - 14f, GROUND - sink + i * 4f, p.x + 14f, GROUND - sink + i * 4f + 3f, 2.5f)
+            color(Color.RED)
+            roundRect(p.x - 22f, GROUND + 11f - sink, 44f, 8f, 4f)
+        } else {
+            color(Color.GOLD, 0.6f + 0.4f * MathUtils.sin(time * 4f))
+            roundRect(p.x - 13f, GROUND - 6f - sink, 26f, 6f, 3f)
+        }
 
         p.orb?.let {
             val oy = GROUND + 70f + 6f * MathUtils.sin(time * 3f + p.baseX)
@@ -182,6 +205,13 @@ class Art(private val s: ShapeRenderer) {
                 s.circle(x, top, 3f)
             }
         }
+    }
+
+    fun progress(x: Float, y: Float, w: Float, fraction: Float) {
+        color(Color.BLACK, 0.4f)
+        roundRect(x - w / 2, y, w, 10f, 5f)
+        color(Color.GOLD)
+        roundRect(x - w / 2, y, maxOf(10f, w * fraction), 10f, 5f)
     }
 
     fun pauseIcon(x: Float, y: Float) {

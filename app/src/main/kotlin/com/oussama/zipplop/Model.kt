@@ -7,7 +7,18 @@ const val JUMP_TIME = 0.55f
 const val JUMP_HEIGHT = 170f
 const val BARRIER_HEIGHT = 260f
 
-enum class Power(val color: Color) { FIRE(Color.ORANGE), RUBBER(Color.PINK), ICE(Color.CYAN) }
+enum class Power(val color: Color) {
+    FIRE(Color.ORANGE), RUBBER(Color.PINK), ICE(Color.CYAN), SHIELD(Color.WHITE), MAGNET(Color.MAGENTA)
+}
+
+enum class Kind { NORMAL, CRUMBLE, SPRING }
+
+enum class Mission(val title: String, val goal: Int) {
+    PERFECT("PERFECT LANDINGS", 3), COINS("COLLECT COINS", 5), JUMPS("LAND JUMPS", 12)
+}
+
+const val CRUMBLE_TIME = 1.8f
+const val MISSION_REWARD = 10
 
 enum class State { MENU, SHOP, IDLE, CHARGING, JUMPING, FALLING, DEAD, PAUSED }
 
@@ -32,6 +43,11 @@ class Platform(
     val baseX = x
     var phase = 0f
     var coin = false
+    var kind = Kind.NORMAL
+    var dip = 0f
+    var crumble = -1f // seconds left once touched; -1 = not touched
+    var drop = 0f
+    val gone get() = kind == Kind.CRUMBLE && crumble == 0f
     operator fun contains(px: Float) = px >= x - w / 2 && px <= x + w / 2
 }
 
