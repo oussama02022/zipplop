@@ -18,7 +18,7 @@ import com.badlogic.gdx.math.MathUtils
 import com.badlogic.gdx.utils.ScreenUtils
 import com.badlogic.gdx.utils.viewport.ExtendViewport
 
-class ZipplopGame : ApplicationAdapter() {
+class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
     private lateinit var shapes: ShapeRenderer
     private lateinit var batch: SpriteBatch
     private lateinit var font: BitmapFont
@@ -45,11 +45,10 @@ class ZipplopGame : ApplicationAdapter() {
     private var shake = 0f
     private val particles = mutableListOf<Particle>()
     private val sounds = mutableMapOf<String, Sound>()
-    private val bottom = Color()
-    private val top = Color()
-    private val hill = Color()
-    private val stone = Color()
-    private val theme = Theme(bottom, top, hill, stone)
+    private lateinit var scenery: Scenery
+    private var world1 = 0 // world being shown
+    private var previousWorld = 0
+    private var worldMix = 1f
     private lateinit var art: Art
     private lateinit var music: Music
     private val popups = mutableListOf<Popup>()
@@ -76,6 +75,9 @@ class ZipplopGame : ApplicationAdapter() {
         shapes = ShapeRenderer()
         batch = SpriteBatch()
         art = Art(shapes)
+        scenery = Scenery()
+        world1 = startWorld % THEMES.size
+        previousWorld = world1
         font = BitmapFont(Gdx.files.internal("font.fnt"))
         font.region.texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
         music = Gdx.audio.newMusic(Gdx.files.internal("music.wav"))
@@ -92,7 +94,6 @@ class ZipplopGame : ApplicationAdapter() {
         for (name in listOf("jump", "land", "perfect", "burn", "power", "die", "coin")) {
             sounds[name] = Gdx.audio.newSound(Gdx.files.internal("$name.wav"))
         }
-        blendTheme(1f)
         best = Gdx.app.getPreferences("zipplop").getInteger("best", 0)
         reset()
         state = State.MENU
@@ -159,14 +160,6 @@ class ZipplopGame : ApplicationAdapter() {
                 Particle(px, py, MathUtils.random(-160f, 160f), MathUtils.random(40f, 320f), color, MathUtils.random(0.3f, 0.8f))
             )
         }
-    }
-
-    private fun blendTheme(amount: Float) {
-        val t = THEMES[(score / 10) % THEMES.size]
-        bottom.lerp(t.bottom, amount)
-        top.lerp(t.top, amount)
-        hill.lerp(t.hill, amount)
-        stone.lerp(t.stone, amount)
     }
 
     // Returns true when the touch was on the sound button
@@ -341,7 +334,13 @@ class ZipplopGame : ApplicationAdapter() {
         trail.removeAll { it.life <= 0f }
         bounce = maxOf(0f, bounce - dt * 4f)
         shake = maxOf(0f, shake - dt * 30f)
-        blendTheme(minOf(1f, 2f * dt))
+        val wanted = (score / 10 + startWorld) % THEMES.size
+        if (wanted != world1) {
+            previousWorld = world1
+            world1 = wanted
+            worldMix = 0f
+        }
+        worldMix = minOf(1f, worldMix + dt)
         cameraX = MathUtils.lerp(cameraX, x + 140f, minOf(1f, 6f * dt))
     }
 
@@ -491,13 +490,19 @@ class ZipplopGame : ApplicationAdapter() {
         update(minOf(Gdx.graphics.deltaTime, 1f / 30f))
         ScreenUtils.clear(0f, 0f, 0f, 1f)
 
-        // Sky, in screen coordinates
+        val theme = THEMES[world1]
+
+        // Painted background, in screen coordinates
         hud.apply(true)
+        batch.projectionMatrix = hud.camera.combined
+        batch.begin()
+        if (worldMix < 1f) scenery.background(batch, hud.worldWidth, hud.worldHeight, cameraX, THEMES[previousWorld], 1f)
+        scenery.background(batch, hud.worldWidth, hud.worldHeight, cameraX, theme, worldMix)
+        batch.end()
         shapes.projectionMatrix = hud.camera.combined
         Gdx.gl.glEnable(GL20.GL_BLEND)
         shapes.begin(ShapeRenderer.ShapeType.Filled)
-        art.sky(hud.worldWidth, hud.worldHeight, hud.worldHeight / 2 - 400f + GROUND, cameraX, clock, theme)
-        art.weather(hud.worldWidth, hud.worldHeight, clock, (score / 10) % THEMES.size, cameraX)
+        art.weather(hud.worldWidth, hud.worldHeight, clock, theme.weather, cameraX)
         shapes.end()
 
         // Game world
@@ -508,10 +513,14 @@ class ZipplopGame : ApplicationAdapter() {
             0f,
         )
         world.camera.update()
+        batch.projectionMatrix = world.camera.combined
+        batch.begin()
+        for (p in platforms) if (p.drop <= 900f) scenery.platform(batch, p, theme, p.x + art.shake(p, clock), art.sink(p))
+        batch.end()
         shapes.projectionMatrix = world.camera.combined
         Gdx.gl.glEnable(GL20.GL_BLEND)
         shapes.begin(ShapeRenderer.ShapeType.Filled)
-        for (p in platforms) art.platform(p, clock, theme)
+        for (p in platforms) art.platform(p, clock)
         for (p in platforms) if (p.coin) art.coin(p.x, GROUND + 38f, clock)
         val color = power?.color ?: skin.color
         for (d in trail) art.dot(d.x, d.y, 60f * d.life, color, d.life * 1.6f)
@@ -526,7 +535,13 @@ class ZipplopGame : ApplicationAdapter() {
         val falling = state == State.FALLING || state == State.DEAD
         val look = if (state == State.JUMPING) 1f else if (falling) -1f else 0f
         val dip = if (state == State.IDLE || state == State.CHARGING) 7f * MathUtils.sin(platforms[current].dip * MathUtils.PI) else 0f
-        art.jelly(x, y - dip, squash, color, clock, look, falling, skin.hat)
+        shapes.end()
+        batch.begin()
+        scenery.jelly(batch, x, y - dip, squash, color)
+        batch.end()
+        Gdx.gl.glEnable(GL20.GL_BLEND)
+        shapes.begin(ShapeRenderer.ShapeType.Filled)
+        art.face(x, y - dip, squash, clock, look, falling, skin.hat)
         for (q in particles) art.dot(q.x, q.y, 2f + 5f * q.life, q.color, minOf(1f, q.life * 2f))
         if (state == State.CHARGING) art.powerBar(x, y + 70f, charge)
         shapes.end()
@@ -550,7 +565,7 @@ class ZipplopGame : ApplicationAdapter() {
         font.data.setScale(size / 64f)
         layout.setText(font, value, color, 0f, Align.left, false)
         val left = x - layout.width / 2
-        font.setColor(0f, 0f, 0f, 0.45f * alpha)
+        font.setColor(0f, 0f, 0f, 0.65f * alpha)
         font.draw(batch, value, left + size * 0.07f, y - size * 0.07f)
         font.setColor(color.r, color.g, color.b, alpha)
         font.draw(batch, value, left, y)
@@ -581,9 +596,16 @@ class ZipplopGame : ApplicationAdapter() {
             for ((i, s) in Skin.values().withIndex()) {
                 val y = shopRow(i)
                 art.button(w / 2, y, 380f, 80f, if (s == skin) Color.FOREST else Color.DARK_GRAY)
-                art.jelly(w / 2 - 145f, y - 28f, 0f, s.color, clock, 0f, false, s.hat)
             }
             art.button(w / 2, 90f, 220f, 70f, Color.ROYAL)
+            shapes.end()
+            batch.projectionMatrix = hud.camera.combined
+            batch.begin()
+            for ((i, s) in Skin.values().withIndex()) scenery.jelly(batch, w / 2 - 145f, shopRow(i) - 28f, 0f, s.color)
+            batch.end()
+            Gdx.gl.glEnable(GL20.GL_BLEND)
+            shapes.begin(ShapeRenderer.ShapeType.Filled)
+            for ((i, s) in Skin.values().withIndex()) art.face(w / 2 - 145f, shopRow(i) - 28f, 0f, clock, 0f, false, s.hat)
         }
         if (state == State.PAUSED) art.fade(w, h, 0.55f)
         if (fade > 0f) art.fade(w, h, fade)
@@ -643,6 +665,7 @@ class ZipplopGame : ApplicationAdapter() {
         shapes.dispose()
         batch.dispose()
         font.dispose()
+        scenery.dispose()
         music.dispose()
         sounds.values.forEach { it.dispose() }
     }

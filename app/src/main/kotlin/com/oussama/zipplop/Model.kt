@@ -57,14 +57,12 @@ class Popup(val text: String, val x: Float, var y: Float, val color: Color, var 
 
 class TrailDot(val x: Float, val y: Float, var life: Float = 0.25f)
 
-// Sky colours (bottom, top) of each world, one world every 10 points
-class Theme(val bottom: Color, val top: Color, val hill: Color, val stone: Color)
-
-private fun c(hex: String) = Color.valueOf(hex)
+// One world every 10 points. Its painted layers are <name>_sky/far/mid/near.png
+class Theme(val name: String, val rock: Color, val weather: Int, val snowy: Boolean = false)
 
 val THEMES = listOf(
-    Theme(c("3b4a8c"), c("0d1030"), c("252f66"), c("5b6b9a")),
-    Theme(c("c45b6a"), c("2a1140"), c("6e2f58"), c("8d5f78")),
-    Theme(c("2f8f83"), c("06212b"), c("15564f"), c("4f8279")),
-    Theme(c("7b4fc0"), c("120a2e"), c("41277a"), c("73629f")),
+    Theme("forest", Color(1f, 1f, 1f, 1f), 0),
+    Theme("sunset", Color(1f, 0.78f, 0.68f, 1f), 1),
+    Theme("night", Color(0.55f, 0.65f, 0.95f, 1f), 2),
+    Theme("snow", Color(0.82f, 0.9f, 1f, 1f), 3, snowy = true),
 )

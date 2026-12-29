@@ -39,4 +39,10 @@ for i in $(seq 1 60); do
   check
   [ $((i % 12)) -eq 0 ] && shot "6-random-$i" 0
 done
+for world in 1 2 3; do
+  adb shell am force-stop $PKG
+  adb shell am start -W -n $PKG/.MainActivity --ei world $world; sleep 10
+  adb shell input tap $((W/2)) $((H/2))
+  shot "7-world-$world" 2
+done
 true

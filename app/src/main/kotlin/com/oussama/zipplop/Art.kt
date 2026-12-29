@@ -24,96 +24,32 @@ class Art(private val s: ShapeRenderer) {
         s.arc(x + r, y + h - r, r, 90f, 90f, 10)
     }
 
-    fun sky(w: Float, h: Float, horizon: Float, scroll: Float, time: Float, theme: Theme) {
-        s.rect(0f, 0f, w, h, theme.bottom, theme.bottom, theme.top, theme.top)
-        // Twinkling stars, drifting slowly
-        for (i in 0 until 60) {
-            val x = ((i * 137.5f - scroll * 0.05f) % w + w) % w
-            val y = horizon + 120f + (i * 89f) % maxOf(1f, h - horizon - 120f)
-            color(Color.WHITE, 0.35f + 0.35f * MathUtils.sin(time * 2f + i))
-            s.circle(x, y, 1f + i % 3 * 0.6f)
-        }
-        // Moon with a halo
-        val mx = w * 0.78f
-        val my = h - 120f
-        color(Color.WHITE, 0.07f)
-        s.circle(mx, my, 62f)
-        s.circle(mx, my, 48f)
-        color(Color.valueOf("fff3c4"))
-        s.circle(mx, my, 34f)
-        color(Color.valueOf("e8d9a0"))
-        s.circle(mx - 10f, my + 8f, 7f)
-        s.circle(mx + 12f, my - 10f, 5f)
-        // Two layers of hills with parallax
-        hills(w, horizon + 60f, scroll * 0.15f, 190f, 0.55f, theme.hill)
-        hills(w, horizon - 20f, scroll * 0.35f, 130f, 0.9f, theme.hill)
-    }
+    fun shake(p: Platform, time: Float) = if (p.crumble > 0f) MathUtils.sin(time * 60f) * 2.5f else 0f
 
-    private fun hills(w: Float, base: Float, scroll: Float, size: Float, alpha: Float, c: Color) {
-        color(c, alpha)
-        val step = size * 1.3f
-        var x = -(scroll % step) - step
-        while (x < w + step) {
-            s.triangle(x - size, base, x + size, base, x, base + size * 0.8f)
-            x += step
-        }
-        s.rect(0f, 0f, w, base)
-    }
+    // Everything on a platform sinks with it
+    fun sink(p: Platform) = p.drop + 7f * MathUtils.sin(p.dip * MathUtils.PI)
 
-    fun platform(p: Platform, time: Float, theme: Theme) {
+    fun platform(p: Platform, time: Float) {
         if (p.drop > 900f) return
-        val shaking = if (p.crumble > 0f) MathUtils.sin(time * 60f) * 2.5f else 0f
-        val left = p.x - p.w / 2 + shaking
-        // Everything on this platform sinks with it
-        val sink = p.drop + 7f * MathUtils.sin(p.dip * MathUtils.PI)
-        val body = when {
-            p.kind == Kind.CRUMBLE -> Color.TAN
-            p.range > 0f -> Color.ROYAL
-            else -> theme.stone
-        }
-        color(Color.BLACK, 0.25f)
-        s.rect(left + 8f, -400f, p.w, GROUND + 390f)
-        color(body)
-        s.rect(left, -400f, p.w, GROUND + 390f)
-        color(Color.BLACK, 0.18f)
-        s.rect(left + p.w * 0.7f, -400f, p.w * 0.3f, GROUND + 388f)
-        // Windows
-        var y = GROUND - 55f
-        var row = 0
-        while (y > -200f) {
-            var x = left + 12f
-            var col = 0
-            while (x + 10f < left + p.w - 8f) {
-                val lit = (row * 7 + col * 3 + (p.baseX / 50f).toInt()) % 5 == 0
-                color(if (lit) Color.GOLD else Color.BLACK, if (lit) 0.8f else 0.25f)
-                s.rect(x, y, 10f, 16f)
-                x += 22f
-                col++
-            }
-            y -= 40f
-            row++
-        }
-        // Top ledge and centre target
-        color(body, light = 0.3f)
-        roundRect(left - 5f, GROUND - 16f - sink, p.w + 10f, 16f, 6f)
+        val x = p.x + shake(p, time)
+        val sink = sink(p)
         if (p.kind == Kind.CRUMBLE) {
-            color(Color.BLACK, 0.6f)
+            color(Color.BLACK, 0.75f)
             for (i in 1..3) {
-                val cx = left + p.w * i / 4f
-                s.rectLine(cx, GROUND - sink, cx + 7f, GROUND - 9f - sink, 2f)
-                s.rectLine(cx + 7f, GROUND - 9f - sink, cx + 2f, GROUND - 18f - sink, 2f)
+                val cx = x - p.w / 2 + p.w * i / 4f
+                s.rectLine(cx, GROUND - 6f - sink, cx + 8f, GROUND - 24f - sink, 2.5f)
+                s.rectLine(cx + 8f, GROUND - 24f - sink, cx + 1f, GROUND - 42f - sink, 2.5f)
             }
         }
         if (p.kind == Kind.SPRING) {
             color(Color.LIGHT_GRAY)
-            for (i in 0..2) s.rectLine(p.x - 14f, GROUND - sink + i * 4f, p.x + 14f, GROUND - sink + i * 4f + 3f, 2.5f)
+            for (i in 0..2) s.rectLine(x - 14f, GROUND - sink + i * 4f, x + 14f, GROUND - sink + i * 4f + 3f, 2.5f)
             color(Color.RED)
-            roundRect(p.x - 22f, GROUND + 11f - sink, 44f, 8f, 4f)
+            roundRect(x - 22f, GROUND + 11f - sink, 44f, 8f, 4f)
         } else {
-            color(Color.GOLD, 0.6f + 0.4f * MathUtils.sin(time * 4f))
-            roundRect(p.x - 13f, GROUND - 6f - sink, 26f, 6f, 3f)
+            color(Color.GOLD, 0.55f + 0.35f * MathUtils.sin(time * 4f))
+            roundRect(x - 12f, GROUND - 4f - sink, 24f, 5f, 2.5f)
         }
-
         p.orb?.let {
             val oy = GROUND + 70f + 6f * MathUtils.sin(time * 3f + p.baseX)
             color(it.color, 0.2f)
@@ -247,16 +183,8 @@ class Art(private val s: ShapeRenderer) {
         s.rect(x - 12f, GROUND + BARRIER_HEIGHT - 50f, 24f, 9f)
     }
 
-    fun jelly(x: Float, y: Float, squash: Float, body: Color, time: Float, lookUp: Float, dizzy: Boolean, hat: Hat) {
-        val w = 46f + 26f * squash
+    fun face(x: Float, y: Float, squash: Float, time: Float, lookUp: Float, dizzy: Boolean, hat: Hat) {
         val h = 46f - 22f * squash
-        // Outline, body, shine
-        color(body.cpy().mul(0.45f, 0.45f, 0.45f, 1f))
-        s.ellipse(x - w / 2 - 3f, y - 2f, w + 6f, h + 5f, 32)
-        color(body)
-        s.ellipse(x - w / 2, y, w, h, 32)
-        color(body, light = 0.35f)
-        s.ellipse(x - w * 0.32f, y + h * 0.55f, w * 0.34f, h * 0.3f, 16)
         // Eyes blink now and then
         val eyeY = y + h * 0.55f
         val blink = time % 3f > 2.87f
