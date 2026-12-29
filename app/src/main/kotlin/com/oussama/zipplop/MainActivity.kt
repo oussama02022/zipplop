@@ -7,6 +7,10 @@ import com.badlogic.gdx.backends.android.AndroidApplicationConfiguration
 class MainActivity : AndroidApplication() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        initialize(ZipplopGame(), AndroidApplicationConfiguration())
+        val config = AndroidApplicationConfiguration().apply {
+            numSamples = 4 // smooth edges
+            useImmersiveMode = true
+        }
+        initialize(ZipplopGame(), config)
     }
 }
