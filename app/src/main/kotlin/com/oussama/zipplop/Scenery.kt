@@ -81,7 +81,7 @@ class Scenery : Disposable {
         layer(batch, get("${theme.name}_near"), w, y, scroll * 0.45f)
         // Mist over the scenery, so the platforms and the jelly stand out
         val air = hazes.getValue(theme.name)
-        batch.setColor(air.r, air.g, air.b, 0.5f * alpha)
+        batch.setColor(air.r, air.g, air.b, 0.38f * alpha)
         batch.draw(haze, 0f, 0f, w, h / 2 + 90f)
         batch.setColor(Color.WHITE)
     }
@@ -90,7 +90,7 @@ class Scenery : Disposable {
     private fun lightShafts(batch: SpriteBatch, w: Float, h: Float, time: Float, theme: Theme, alpha: Float) {
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE)
         for (i in 0..2) {
-            val strength = (0.11f + 0.05f * MathUtils.sin(time * 0.5f + i * 2.1f)) * alpha
+            val strength = (0.08f + 0.04f * MathUtils.sin(time * 0.5f + i * 2.1f)) * alpha
             if (theme.name == "night") batch.setColor(0.6f, 0.75f, 1f, strength * 0.8f)
             else batch.setColor(1f, 0.92f, 0.7f, strength)
             val width = 70f + i * 25f

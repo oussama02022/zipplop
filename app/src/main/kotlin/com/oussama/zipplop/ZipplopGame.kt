@@ -570,6 +570,8 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
         power?.let { scenery.light(batch, x, y + 22f, 62f, it.color, 0.45f) }
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
         batch.end()
+        // The batch leaves its last blend mode in OpenGL; the HUD shapes need the normal one
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
 
         drawHud()
     }
