@@ -3,19 +3,19 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-val gdxVersion = "1.13.1"
+val gdxVersion = "1.14.0"
 val natives: Configuration by configurations.creating
 
 android {
     namespace = "com.oussama.zipplop"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.oussama.zipplop"
         minSdk = 21
-        targetSdk = 35
-        versionCode = 3
-        versionName = "0.3"
+        targetSdk = 36
+        versionCode = 4
+        versionName = "0.4"
     }
     signingConfigs {
         getByName("debug") {

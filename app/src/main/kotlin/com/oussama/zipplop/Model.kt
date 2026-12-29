@@ -9,7 +9,17 @@ const val BARRIER_HEIGHT = 260f
 
 enum class Power(val color: Color) { FIRE(Color.ORANGE), RUBBER(Color.PINK), ICE(Color.CYAN) }
 
-enum class State { MENU, IDLE, CHARGING, JUMPING, FALLING, DEAD }
+enum class State { MENU, SHOP, IDLE, CHARGING, JUMPING, FALLING, DEAD, PAUSED }
+
+enum class Hat { NONE, CAP, GLASSES, BOW, CROWN }
+
+enum class Skin(val color: Color, val hat: Hat, val price: Int) {
+    LIME(Color.valueOf("5ee04a"), Hat.NONE, 0),
+    SKY(Color.valueOf("4aa8ff"), Hat.CAP, 10),
+    VIOLET(Color.valueOf("a678ff"), Hat.GLASSES, 25),
+    ROSE(Color.valueOf("ff6f8f"), Hat.BOW, 50),
+    KING(Color.valueOf("ffc83d"), Hat.CROWN, 100),
+}
 
 // barrierX: a wooden wall in the gap before this platform. range > 0: the platform moves
 class Platform(
@@ -21,6 +31,7 @@ class Platform(
 ) {
     val baseX = x
     var phase = 0f
+    var coin = false
     operator fun contains(px: Float) = px >= x - w / 2 && px <= x + w / 2
 }
 

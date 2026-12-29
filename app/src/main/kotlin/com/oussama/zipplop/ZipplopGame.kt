@@ -2,6 +2,7 @@ package com.oussama.zipplop
 
 import com.badlogic.gdx.ApplicationAdapter
 import com.badlogic.gdx.Gdx
+import com.badlogic.gdx.Input
 import com.badlogic.gdx.audio.Music
 import com.badlogic.gdx.graphics.GL20
 import com.badlogic.gdx.graphics.Texture
@@ -61,6 +62,12 @@ class ZipplopGame : ApplicationAdapter() {
     private var combo = 0
     private var muted = false
     private var newBest = false
+    private var coins = 0
+    private var skin = Skin.LIME
+    private var resumeState = State.IDLE
+    private var fade = 1f
+    private var wobble = 0f
+    private var wobbleSpeed = 0f
 
     override fun create() {
         shapes = ShapeRenderer()
@@ -73,7 +80,11 @@ class ZipplopGame : ApplicationAdapter() {
         music.volume = 0.35f
         muted = Gdx.app.getPreferences("zipplop").getBoolean("muted", false)
         if (!muted) music.play()
-        for (name in listOf("jump", "land", "perfect", "burn", "power", "die")) {
+        val saved = Gdx.app.getPreferences("zipplop")
+        coins = saved.getInteger("coins", 0)
+        skin = Skin.values().firstOrNull { it.name == saved.getString("skin", "LIME") } ?: Skin.LIME
+        Gdx.input.setCatchKey(Input.Keys.BACK, true)
+        for (name in listOf("jump", "land", "perfect", "burn", "power", "die", "coin")) {
             sounds[name] = Gdx.audio.newSound(Gdx.files.internal("$name.wav"))
         }
         blendTheme(1f)
@@ -98,6 +109,7 @@ class ZipplopGame : ApplicationAdapter() {
         trail.clear()
         combo = 0
         newBest = false
+        fade = 1f
     }
 
     private fun addPlatform() {
@@ -109,13 +121,16 @@ class ZipplopGame : ApplicationAdapter() {
         if (platforms.size > 2 && last.orb == null && last.range == 0f && MathUtils.randomBoolean(0.25f)) {
             // A fire orb, followed by a wall that needs it
             last.orb = Power.FIRE
+            last.coin = false
             next.barrierX = last.x + last.w / 2 + gap / 2
         } else if (platforms.size > 2 && last.orb == null && MathUtils.randomBoolean(0.2f)) {
             last.orb = if (MathUtils.randomBoolean()) Power.RUBBER else Power.ICE
+            last.coin = false
         } else if (platforms.size > 8 && MathUtils.randomBoolean(0.3f)) {
             next.range = 25f
             next.phase = MathUtils.random(MathUtils.PI2)
         }
+        next.coin = MathUtils.randomBoolean(0.35f)
         platforms.add(next)
     }
 
@@ -152,6 +167,64 @@ class ZipplopGame : ApplicationAdapter() {
         return true
     }
 
+    private fun save() {
+        val prefs = Gdx.app.getPreferences("zipplop")
+        prefs.putInteger("coins", coins)
+        prefs.putString("skin", skin.name)
+        prefs.flush()
+    }
+
+    private fun owned(s: Skin) = s.price == 0 || Gdx.app.getPreferences("zipplop").getBoolean("own_${s.name}", false)
+
+    private fun tapped(cx: Float, cy: Float, w: Float, h: Float): Boolean {
+        if (!Gdx.input.justTouched()) return false
+        hud.unproject(touch.set(Gdx.input.x.toFloat(), Gdx.input.y.toFloat()))
+        return kotlin.math.abs(touch.x - cx) <= w / 2 && kotlin.math.abs(touch.y - cy) <= h / 2
+    }
+
+    private fun shopRow(i: Int) = hud.worldHeight - 250f - i * 95f
+
+    private fun shop() {
+        for ((i, s) in Skin.values().withIndex()) {
+            if (!tapped(hud.worldWidth / 2, shopRow(i), 380f, 80f)) continue
+            if (!owned(s)) {
+                if (coins < s.price) return play("land")
+                coins -= s.price
+                val prefs = Gdx.app.getPreferences("zipplop")
+                prefs.putBoolean("own_${s.name}", true)
+                prefs.flush()
+            }
+            skin = s
+            save()
+            play("power")
+        }
+        if (tapped(hud.worldWidth / 2, 90f, 220f, 70f)) state = State.MENU
+    }
+
+    private val playing get() = state == State.IDLE || state == State.CHARGING || state == State.JUMPING || state == State.FALLING
+
+    private fun pauseGame() {
+        if (!playing) return
+        resumeState = if (state == State.CHARGING) State.IDLE else state
+        state = State.PAUSED
+    }
+
+    override fun pause() {
+        pauseGame()
+    }
+
+    private fun backKey() {
+        when {
+            state == State.SHOP -> state = State.MENU
+            state == State.MENU -> Gdx.app.exit()
+            playing -> pauseGame()
+            else -> {
+                reset()
+                state = State.MENU
+            }
+        }
+    }
+
     private fun movePlatforms(dt: Float) {
         if (power == Power.ICE) return
         for ((i, p) in platforms.withIndex()) {
@@ -176,10 +249,22 @@ class ZipplopGame : ApplicationAdapter() {
 
     private fun update(dt: Float) {
         clock += dt
-        movePlatforms(dt)
+        fade = maxOf(0f, fade - dt * 3f)
+        if (Gdx.input.isKeyJustPressed(Input.Keys.BACK)) backKey()
         val pressedSound = soundButton()
-        if (!pressedSound) when (state) {
-            State.MENU -> if (Gdx.input.justTouched()) state = State.IDLE
+        if (state == State.PAUSED) {
+            if (!pressedSound && Gdx.input.justTouched()) state = resumeState
+            return
+        }
+        movePlatforms(dt)
+        wobbleSpeed += (-220f * wobble - 9f * wobbleSpeed) * dt
+        wobble += wobbleSpeed * dt
+        if (playing && tapped(50f, hud.worldHeight - 60f, 80f, 80f)) pauseGame()
+        else if (!pressedSound) when (state) {
+            State.MENU -> if (tapped(hud.worldWidth / 2, 150f, 220f, 70f)) state = State.SHOP
+                else if (Gdx.input.justTouched()) state = State.IDLE
+            State.SHOP -> shop()
+            State.PAUSED -> {}
             State.IDLE -> if (Gdx.input.justTouched()) {
                 state = State.CHARGING
                 charge = 0f
@@ -250,6 +335,7 @@ class ZipplopGame : ApplicationAdapter() {
                     play("burn")
                 } else {
                     x = wall - 25f
+                    burst(x, y + 20f, skin.color, 25)
                     shake = 10f
                     state = State.FALLING
                     fallSpeed = 0f
@@ -269,6 +355,7 @@ class ZipplopGame : ApplicationAdapter() {
         }
         state = State.IDLE
         bounce = 1f
+        wobbleSpeed = 9f
         val p = platforms[to]
         val advanced = to > current
         current = to
@@ -292,6 +379,13 @@ class ZipplopGame : ApplicationAdapter() {
             burst(x, y, Color.LIGHT_GRAY, 6)
             play("land")
         }
+        if (p.coin) {
+            p.coin = false
+            coins++
+            popups.add(Popup("+1 COIN", x, y + 45f, Color.GOLD))
+            burst(x, y + 30f, Color.GOLD, 8)
+            play("coin")
+        }
         p.orb?.let {
             power = it
             iceJumps = 3
@@ -307,6 +401,7 @@ class ZipplopGame : ApplicationAdapter() {
         state = State.DEAD
         deadTime = 0f
         combo = 0
+        save()
         play("die")
         if (score > best) {
             newBest = true
@@ -327,6 +422,7 @@ class ZipplopGame : ApplicationAdapter() {
         Gdx.gl.glEnable(GL20.GL_BLEND)
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         art.sky(hud.worldWidth, hud.worldHeight, hud.worldHeight / 2 - 400f + GROUND, cameraX, clock, theme)
+        art.weather(hud.worldWidth, hud.worldHeight, clock, (score / 10) % THEMES.size, cameraX)
         shapes.end()
 
         // Game world
@@ -341,7 +437,8 @@ class ZipplopGame : ApplicationAdapter() {
         Gdx.gl.glEnable(GL20.GL_BLEND)
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         for (p in platforms) art.platform(p, clock, theme)
-        val color = power?.color ?: Color.LIME
+        for (p in platforms) if (p.coin) art.coin(p.x, GROUND + 38f, clock)
+        val color = power?.color ?: skin.color
         for (d in trail) art.dot(d.x, d.y, 60f * d.life, color, d.life * 1.6f)
         if (platforms.any { x in it } && state != State.FALLING && state != State.DEAD) art.shadow(x, y - GROUND)
         val squash = when (state) {
@@ -349,13 +446,25 @@ class ZipplopGame : ApplicationAdapter() {
             State.JUMPING -> -0.25f
             State.MENU, State.IDLE -> 0.06f * MathUtils.sin(clock * 4f) + bounce * MathUtils.sin(bounce * 9f) * 0.5f
             else -> 0f
-        }
+        } + wobble * 0.5f
         val falling = state == State.FALLING || state == State.DEAD
         val look = if (state == State.JUMPING) 1f else if (falling) -1f else 0f
-        art.jelly(x, y, squash, color, clock, look, falling)
+        art.jelly(x, y, squash, color, clock, look, falling, skin.hat)
         for (q in particles) art.dot(q.x, q.y, 2f + 5f * q.life, q.color, minOf(1f, q.life * 2f))
-        if (state == State.CHARGING) art.powerBar(x, y + 62f, charge)
+        if (state == State.CHARGING) art.powerBar(x, y + 70f, charge)
         shapes.end()
+
+        // Glows use additive blending
+        Gdx.gl.glEnable(GL20.GL_BLEND)
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE)
+        shapes.begin(ShapeRenderer.ShapeType.Filled)
+        for (p in platforms) {
+            p.orb?.let { art.glow(p.x, GROUND + 70f, 55f, it.color) }
+            if (p.coin) art.glow(p.x, GROUND + 38f, 30f, Color.GOLD)
+        }
+        power?.let { art.glow(x, y + 22f, 70f, it.color) }
+        shapes.end()
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
 
         drawHud()
     }
@@ -386,6 +495,20 @@ class ZipplopGame : ApplicationAdapter() {
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         if (state == State.DEAD) art.panel(w / 2 - 180f, h / 2 - 20f, 360f, 280f, 0.6f)
         art.speaker(w - 50f, h - 60f, muted)
+        if (playing) art.pauseIcon(50f, h - 60f)
+        if (state == State.MENU) art.button(w / 2, 150f, 220f, 70f, Color.ROYAL)
+        if (state == State.SHOP) {
+            art.fade(w, h, 0.6f)
+            art.speaker(w - 50f, h - 60f, muted)
+            for ((i, s) in Skin.values().withIndex()) {
+                val y = shopRow(i)
+                art.button(w / 2, y, 380f, 80f, if (s == skin) Color.FOREST else Color.DARK_GRAY)
+                art.jelly(w / 2 - 145f, y - 28f, 0f, s.color, clock, 0f, false, s.hat)
+            }
+            art.button(w / 2, 90f, 220f, 70f, Color.ROYAL)
+        }
+        if (state == State.PAUSED) art.fade(w, h, 0.55f)
+        if (fade > 0f) art.fade(w, h, fade)
         shapes.end()
 
         batch.projectionMatrix = hud.camera.combined
@@ -396,6 +519,23 @@ class ZipplopGame : ApplicationAdapter() {
                 text("HOLD TO CHARGE, RELEASE TO JUMP", w / 2, h - 270f, 19f, Color.WHITE)
                 text("TAP TO PLAY", w / 2, h / 2 + 80f, 34f, Color.GOLD, 0.6f + 0.4f * MathUtils.sin(clock * 5f))
                 text("BEST $best", w / 2, h - 320f, 24f, Color.WHITE)
+                text("COINS $coins", w / 2, h - 355f, 24f, Color.GOLD)
+                text("SKINS", w / 2, 162f, 30f, Color.WHITE)
+            }
+            State.SHOP -> {
+                text("SKINS", w / 2, h - 80f, 48f, Color.WHITE)
+                text("COINS $coins", w / 2, h - 145f, 28f, Color.GOLD)
+                for ((i, s) in Skin.values().withIndex()) {
+                    val y = shopRow(i) + 12f
+                    text(s.name, w / 2 - 30f, y, 28f, Color.WHITE)
+                    val label = if (s == skin) "IN USE" else if (owned(s)) "SELECT" else "${s.price} COINS"
+                    text(label, w / 2 + 115f, y - 3f, 20f, Color.GOLD)
+                }
+                text("BACK", w / 2, 102f, 30f, Color.WHITE)
+            }
+            State.PAUSED -> {
+                text("PAUSED", w / 2, h / 2 + 100f, 56f, Color.WHITE)
+                text("TAP TO RESUME", w / 2, h / 2 + 10f, 28f, Color.GOLD)
             }
             State.DEAD -> {
                 text("GAME OVER", w / 2, h / 2 + 230f, 40f, Color.WHITE)
