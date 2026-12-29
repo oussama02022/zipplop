@@ -78,6 +78,7 @@ class Scenery : Disposable {
         layer(batch, get("${theme.name}_far"), w, y, scroll * 0.08f)
         layer(batch, get("${theme.name}_mid"), w, y, scroll * 0.22f)
         lightShafts(batch, w, h, time, theme, alpha)
+        batch.setColor(1f, 1f, 1f, alpha) // the shafts changed the tint
         layer(batch, get("${theme.name}_near"), w, y, scroll * 0.45f)
         // Mist over the scenery, so the platforms and the jelly stand out
         val air = hazes.getValue(theme.name)
