@@ -22,3 +22,13 @@ jobs:
         with:
           name: zipplop-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Check 16 KB page size support
+        run: |
+          unzip -q app/build/outputs/apk/debug/app-debug.apk 'lib/arm64-v8a/*' 'lib/x86_64/*' -d /tmp/apk
+          fail=0
+          for so in /tmp/apk/lib/*/*.so; do
+            for a in $(readelf -lW "$so" | awk '$1=="LOAD"{print $NF}'); do
+              if (( a < 0x4000 )); then echo "Not 16 KB aligned: $so ($a)"; fail=1; fi
+            done
+          done
+          exit $fail
