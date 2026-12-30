@@ -3,7 +3,7 @@
 Sizes are 2 px per world unit or better. The key light comes from the upper right,
 matching the painted sun. See docs/VISUAL_ART_DIRECTION.md.
 """
-import math, random
+import math, os, random
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -410,6 +410,26 @@ def ray():
     along = np.sin(np.clip(y / 512, 0, 1) * np.pi) ** 1.4
     return flat((255, 255, 255), across * along)
 
+def leaf():
+    """White, tinted in the game: leaves and petals on the wind."""
+    img, d = canvas(48, 32)
+    pts = [(4 + 40 * t, 16 - 12 * math.sin(math.pi * t) ** 0.8) for t in (i / 12 for i in range(13))]
+    poly(d, pts + [(x, 32 - y) for x, y in pts[::-1]], (255, 255, 255, 255))
+    poly(d, [(x, 32 - y) for x, y in pts] + [(44, 16), (4, 16)], (200, 200, 200, 255))
+    line(d, [(2, 16), (36, 16)], (150, 150, 150, 255), 2)
+    return down(img)
+
+def flake():
+    img, d = canvas(48, 48)
+    for k in range(6):
+        a = k * math.pi / 3
+        c, s = math.cos(a), math.sin(a)
+        line(d, [(24, 24), (24 + c * 20, 24 + s * 20)], (255, 255, 255, 255), 2.6)
+        for side in (-0.7, 0.7):
+            line(d, [(24 + c * 11, 24 + s * 11), (24 + c * 11 + math.cos(a + side) * 7, 24 + s * 11 + math.sin(a + side) * 7)], (255, 255, 255, 255), 2)
+    ellipse(d, 24, 24, 4, 4, (255, 255, 255, 255))
+    return down(img)
+
 # ---------------------------------------------------------------- atlas
 
 def bleed(img):
@@ -431,7 +451,7 @@ def regions():
     yield "jelly", jelly_body()
     yield "gloss", jelly_gloss()
     for f in (tuft, eye, pupil, eye_closed, eye_dizzy, mouth_smile, mouth_grit, mouth_open, cheek,
-              coin, glow, sparkle, haze, ray):
+              coin, glow, sparkle, haze, ray, leaf, flake):
         yield f.__name__, f()
     for power in ORBS: yield f"orb_{power.lower()}", orb(power)
     for i, world in enumerate(LOOKS):
@@ -439,23 +459,27 @@ def regions():
         yield f"pillar_{world}_wide", pillar(world, 240, 20 + i)
         for n in range(2): yield f"cap_{world}_{n}", cap(world, n)
 
-def build(out):
-    """Packs everything on shelves, tallest first, and writes a libGDX atlas."""
-    items = sorted(regions(), key=lambda r: (-r[1].height, -r[1].width, r[0]))
-    page = Image.new("RGBA", (ATLAS_W, ATLAS_H), (0, 0, 0, 0))
-    lines = ["sprites.png", f"size:{ATLAS_W},{ATLAS_H}", "format:RGBA8888",
-             "filter:MipMapLinearLinear,Linear", "repeat:none"]
+def pack(items, out, name, width, height):
+    """Packs pictures on shelves, tallest first, and writes a libGDX atlas."""
+    items = sorted(items, key=lambda r: (-r[1].height, -r[1].width, r[0]))
+    page = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    mipmaps = name == "sprites"
+    lines = [f"{os.path.basename(name)}.png", f"size:{width},{height}", "format:RGBA8888",
+             "filter:MipMapLinearLinear,Linear" if mipmaps else "filter:Linear,Linear", "repeat:none"]
     x = y = PAD
     shelf = 0
-    for name, img in items:
-        if x + img.width + PAD > ATLAS_W:
+    for region, img in items:
+        if x + img.width + PAD > width:
             x, y, shelf = PAD, y + shelf + 2 * PAD, 0
-        assert y + img.height + PAD <= ATLAS_H, "atlas is full"
+        assert y + img.height + PAD <= height, f"atlas {name} is full"
         page.paste(img, (x, y))
-        lines += [name, f"bounds:{x},{y},{img.width},{img.height}"]
+        lines += [region, f"bounds:{x},{y},{img.width},{img.height}"]
         x += img.width + 2 * PAD
         shelf = max(shelf, img.height)
-    bleed(page).save(out + "sprites.png", optimize=True)
-    with open(out + "sprites.atlas", "w") as f:
+    bleed(page).save(out + name + ".png", optimize=True)
+    with open(out + name + ".atlas", "w") as f:
         f.write("\n".join(lines) + "\n")
-    print(f"atlas: {len(items)} regions, used height {y + shelf}")
+    print(f"{name}: {len(items)} regions, used height {y + shelf}")
+
+def build(out):
+    pack(list(regions()), out, "sprites", ATLAS_W, ATLAS_H)

@@ -46,6 +46,7 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
     private val particles = mutableListOf<Particle>()
     private val sounds = mutableMapOf<String, Sound>()
     private lateinit var scenery: Scenery
+    private lateinit var environment: Environment
     private var world1 = 0 // world being shown
     private var previousWorld = 0
     private var worldMix = 1f
@@ -76,6 +77,7 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
         batch = SpriteBatch()
         art = Art(shapes)
         scenery = Scenery()
+        environment = Environment(scenery.atlas)
         world1 = startWorld % THEMES.size
         previousWorld = world1
         font = BitmapFont(Gdx.files.internal("font.fnt"))
@@ -340,7 +342,7 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
             world1 = wanted
             worldMix = 0f
         }
-        worldMix = minOf(1f, worldMix + dt)
+        worldMix = minOf(1f, worldMix + dt * 0.45f)
         cameraX = MathUtils.lerp(cameraX, x + 140f, minOf(1f, 6f * dt))
     }
 
@@ -493,17 +495,12 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
         val theme = THEMES[world1]
 
         // Painted background, in screen coordinates
+        environment.stream(world1, previousWorld, worldMix)
         hud.apply(true)
         batch.projectionMatrix = hud.camera.combined
         batch.begin()
-        if (worldMix < 1f) scenery.background(batch, hud.worldWidth, hud.worldHeight, cameraX, clock, THEMES[previousWorld], 1f)
-        scenery.background(batch, hud.worldWidth, hud.worldHeight, cameraX, clock, theme, worldMix)
+        environment.background(batch, hud.worldWidth, hud.worldHeight, cameraX, clock, world1, previousWorld, worldMix)
         batch.end()
-        shapes.projectionMatrix = hud.camera.combined
-        Gdx.gl.glEnable(GL20.GL_BLEND)
-        shapes.begin(ShapeRenderer.ShapeType.Filled)
-        art.weather(hud.worldWidth, hud.worldHeight, clock, theme.weather, cameraX)
-        shapes.end()
 
         // Game world
         world.apply()
@@ -515,7 +512,13 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
         world.camera.update()
         batch.projectionMatrix = world.camera.combined
         batch.begin()
-        for (p in platforms) if (p.drop <= 900f) scenery.platform(batch, p, theme, p.x + art.shake(p, clock), art.sink(p), clock)
+        for (p in platforms) {
+            if (p.drop > 900f) continue
+            val px = p.x + art.shake(p, clock)
+            // While the world changes, the old stone fades into the new
+            if (worldMix < 1f) scenery.platform(batch, p, THEMES[previousWorld], px, art.sink(p), clock)
+            scenery.platform(batch, p, theme, px, art.sink(p), clock, worldMix)
+        }
         batch.end()
         shapes.projectionMatrix = world.camera.combined
         Gdx.gl.glEnable(GL20.GL_BLEND)
@@ -569,6 +572,12 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
         }
         power?.let { scenery.light(batch, x, y + 22f, 62f, it.color, 0.45f) }
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
+        batch.end()
+
+        hud.apply(true)
+        batch.projectionMatrix = hud.camera.combined
+        batch.begin()
+        environment.foreground(batch, hud.worldWidth, hud.worldHeight, cameraX, clock, world1, previousWorld, worldMix)
         batch.end()
         // The batch leaves its last blend mode in OpenGL; the HUD shapes need the normal one
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
@@ -686,6 +695,7 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
         batch.dispose()
         font.dispose()
         scenery.dispose()
+        environment.dispose()
         music.dispose()
         sounds.values.forEach { it.dispose() }
     }

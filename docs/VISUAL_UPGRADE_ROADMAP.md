@@ -12,13 +12,15 @@ Every phase ends with a green **Build APK** run and a review of the emulator scr
 - **Performance:** one 2048x1024 atlas (about 11 MB with mipmaps); fewer primitive vertices than before.
 - **Testing:** all four worlds, charge/jump/death poses, shop skins and hats, moving/crumbling/spring platforms.
 
-## Phase 2 - Living backgrounds
-- **Files:** `tools/paint.py`, `Scenery.kt`.
-- **Assets:** repainted far/mid/near layers with landmarks (giant mushrooms, arches, frozen falls), clouds,
-  aurora, foreground foliage frames.
-- **Improves:** depth, sense of place, fewer visible repeats.
-- **Performance:** keep layer count; foreground is a few atlas sprites, not a full-screen layer.
-- **Testing:** long runs for tiling seams, world cross-fade.
+## Phase 2 - Living environments (done in 0.8)
+- **Files:** `tools/paint.py`, new `tools/flora.py`, new `Environment.kt`.
+- **Assets:** repainted sky/far/mid/near per world, `env_<world>.atlas` (three landmarks, three foreground
+  clumps, two hanging boughs), leaf and snowflake particles.
+- **Improves:** depth, a distinct identity per world, less visible repetition, ambient life, layered
+  world cross-fade.
+- **Performance:** about 30 MB of textures per world; only the current and next world are resident,
+  the next one loading in the background.
+- **Testing:** every world at 16:9, 20:9, 22:9 and 16:10 (`ci/smoke.sh`), memory dump per size.
 
 ## Phase 3 - Motion and effects
 - **Files:** `Scenery.kt`, `Art.kt`, new `Effects.kt`.

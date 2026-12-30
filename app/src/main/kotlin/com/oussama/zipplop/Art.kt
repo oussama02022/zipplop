@@ -4,7 +4,7 @@ import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer
 import com.badlogic.gdx.math.MathUtils
 
-/** Simple shapes: HUD, weather, hats and the parts that are not painted yet. */
+/** Simple shapes: HUD, hats and the parts that are not painted yet. */
 class Art(private val s: ShapeRenderer) {
     private val tmp = Color()
 
@@ -48,39 +48,6 @@ class Art(private val s: ShapeRenderer) {
             roundRect(x - 22f, GROUND + 11f - sink, 44f, 8f, 4f)
         }
         p.barrierX?.let { wall(it) }
-    }
-
-    /** One weather per world: fireflies, embers, rain, snow. No allocations per frame. */
-    fun weather(w: Float, h: Float, time: Float, kind: Int, scroll: Float) {
-        for (i in 0 until 45) {
-            val seed = i * 97.31f
-            val speed = 0.6f + (i % 5) * 0.15f
-            var x = ((seed * 3.7f - scroll * 0.25f) % w + w) % w
-            var y = (seed * 7.3f) % h
-            when (kind) {
-                0 -> {
-                    x += MathUtils.sin(time * speed + i) * 18f
-                    y += MathUtils.cos(time * speed * 0.8f + i) * 14f
-                    color(Color.YELLOW, 0.25f + 0.25f * MathUtils.sin(time * 3f + i))
-                    s.circle(x, y, 2.5f, 8)
-                }
-                1 -> {
-                    y = (y + time * 60f * speed) % h
-                    color(Color.ORANGE, 0.5f * (1f - y / h))
-                    s.circle(x + MathUtils.sin(time * 2f + i) * 8f, y, 3f, 8)
-                }
-                2 -> {
-                    y = h - (seed * 7.3f + time * 650f * speed) % h
-                    color(Color.SKY, 0.35f)
-                    s.rectLine(x, y, x - 4f, y - 18f, 1.5f)
-                }
-                else -> {
-                    y = h - (seed * 7.3f + time * 55f * speed) % h
-                    color(Color.WHITE, 0.6f)
-                    s.circle(x + MathUtils.sin(time + i) * 12f, y, 1.5f + i % 3, 8)
-                }
-            }
-        }
     }
 
     fun hat(x: Float, y: Float, squash: Float, hat: Hat) {
