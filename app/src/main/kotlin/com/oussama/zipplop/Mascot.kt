@@ -93,7 +93,7 @@ class Mascot(seed: Int = 7) {
     private val bubbleX = Spring(60f, 6f)
     private val bubbleY = Spring(60f, 6f)
 
-    private var blinkIn = 2f
+    private var blinkIn = 1f + random.nextFloat() * 3f
     private var blinkAge = 9f
     private var lookIn = 1.5f
     private var lookX = 0.3f
@@ -383,7 +383,8 @@ class Mascot(seed: Int = 7) {
             }
             Reaction.NONE -> {}
         }
-        val blink = if (blinkAge < 0.17f) sin(blinkAge / 0.17f * PI.toFloat()) else 0f
+        // Eyes stay wide open in mid-air
+        val blink = if (blinkAge < 0.17f && pose != Pose.JUMPING && pose != Pose.FALLING) sin(blinkAge / 0.17f * PI.toFloat()) else 0f
         lidTop = approach(lidTop, top, dt * 5f)
         lidBottom = approach(lidBottom, bottom, dt * 5f)
         lidTilt = approach(lidTilt, angry, dt * 8f)
