@@ -73,9 +73,11 @@ class Scenery : Disposable {
         batch.draw(r, x - w / 2, y - h / 2, w, h)
     }
 
-    fun coin(batch: SpriteBatch, x: Float, y: Float, time: Float) {
+    fun coin(batch: SpriteBatch, x: Float, y: Float, time: Float, alpha: Float = 1f) {
         val w = 8f + 18f * kotlin.math.abs(MathUtils.cos(time * 3f + x))
+        batch.setColor(1f, 1f, 1f, alpha)
         center(batch, coin, x, y, w, 27f)
+        batch.color = Color.WHITE
     }
 
     fun orb(batch: SpriteBatch, power: Power, x: Float, y: Float, time: Float) {

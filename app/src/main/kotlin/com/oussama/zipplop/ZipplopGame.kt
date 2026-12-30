@@ -52,7 +52,8 @@ class ZipplopGame(
     private var showcase: Showcase? = null
     private var celebratedBest = false
     private var shake = 0f
-    private val particles = mutableListOf<Particle>()
+    private val fx = Fx()
+    private var scorePulse = 0f
     private val sounds = mutableMapOf<String, Sound>()
     private lateinit var scenery: Scenery
     private lateinit var environment: Environment
@@ -62,7 +63,6 @@ class ZipplopGame(
     private lateinit var art: Art
     private lateinit var music: Music
     private val popups = mutableListOf<Popup>()
-    private val trail = mutableListOf<TrailDot>()
     private val touch = Vector2()
     private val layout = GlyphLayout()
     private var clock = 0f
@@ -122,9 +122,9 @@ class ZipplopGame(
         score = 0
         power = null
         current = 0
-        particles.clear()
+        fx.clear()
+        scorePulse = 0f
         popups.clear()
-        trail.clear()
         combo = 0
         newBest = false
         fade = 1f
@@ -166,14 +166,6 @@ class ZipplopGame(
 
     private fun play(name: String) {
         if (!muted) sounds[name]?.play(0.7f)
-    }
-
-    private fun burst(px: Float, py: Float, color: Color, count: Int) {
-        repeat(count) {
-            particles.add(
-                Particle(px, py, MathUtils.random(-160f, 160f), MathUtils.random(40f, 320f), color, MathUtils.random(0.3f, 0.8f))
-            )
-        }
     }
 
     // Returns true when the touch was on the sound button
@@ -256,13 +248,14 @@ class ZipplopGame(
             if (p.crumble > 0f) {
                 p.crumble = maxOf(0f, p.crumble - dt)
                 if (p.crumble == 0f) {
-                    burst(p.x, GROUND, Color.TAN, 18)
+                    fx.collapse(p.x, p.w)
                     if (i == current && (state == State.IDLE || state == State.CHARGING)) {
                         state = State.FALLING
                         fallSpeed = 0f
                     }
                 }
             }
+            if (p.crumble > 0f) fx.crumbling(p.x, p.w)
             if (p.gone) p.drop += 900f * dt
             if (p.range == 0f || power == Power.ICE) continue
             val old = p.x
@@ -281,6 +274,7 @@ class ZipplopGame(
         targetX = x + distance
         arc = height
         hero.jump()
+        fx.takeOff(x, y, power?.color ?: skin.color, charge / 1.2f)
         play("jump")
     }
 
@@ -313,7 +307,7 @@ class ZipplopGame(
                 // Rubber: one extra jump in mid-air
                 if (power == Power.RUBBER && Gdx.input.justTouched()) {
                     power = null
-                    burst(x, y, Color.PINK, 12)
+                    fx.collect(x, y, Color.PINK)
                     startJump(130f, JUMP_HEIGHT * 0.6f)
                     hero.react(Reaction.RUBBER)
                 }
@@ -332,21 +326,16 @@ class ZipplopGame(
             }
         }
 
-        for (q in particles) {
-            q.vy -= 900f * dt
-            q.x += q.vx * dt
-            q.y += q.vy * dt
-            q.life -= dt
-        }
-        particles.removeAll { it.life <= 0f }
+        fx.update(dt)
+        scorePulse = maxOf(0f, scorePulse - dt * 2.5f)
         for (q in popups) {
             q.y += 60f * dt
             q.life -= dt
         }
         popups.removeAll { it.life <= 0f }
-        if (state == State.JUMPING) trail.add(TrailDot(x, y + 22f))
-        for (d in trail) d.life -= dt
-        trail.removeAll { it.life <= 0f }
+        if (state == State.JUMPING) fx.trail(x, y + 22f)
+        if (state == State.CHARGING) fx.charging(x, y, charge / 1.2f, power?.color ?: skin.color, dt)
+        else if (state == State.IDLE || state == State.JUMPING) power?.let { fx.aura(it, x, y, dt) }
         updateMascots(dt)
         shake = maxOf(0f, shake - dt * 30f)
         val toured = if (tourSeconds > 0) (clock / tourSeconds).toInt() else 0
@@ -407,7 +396,7 @@ class ZipplopGame(
         y = GROUND
         state = State.IDLE
         hero.react(Reaction.SAVED)
-        burst(x, y, Color.WHITE, 30)
+        fx.collect(x, y + 20f, Color.WHITE)
         popups.add(Popup("SAVED!", x, y + 100f, Color.WHITE))
         play("power")
     }
@@ -429,7 +418,7 @@ class ZipplopGame(
         p.coin = false
         coins++
         hero.react(Reaction.COIN)
-        burst(p.x, GROUND + 38f, Color.GOLD, 8)
+        fx.coin(p.x, GROUND + 38f)
         popups.add(Popup("+1 COIN", p.x, GROUND + 70f, Color.GOLD))
         play("coin")
         advance(Mission.COINS)
@@ -451,12 +440,13 @@ class ZipplopGame(
                     score += 1
                     popups.add(Popup("BURN! +1", wall, y + 60f, Color.ORANGE))
                     shake = 8f
-                    burst(wall, y, Color.ORANGE, 30)
+                    fx.burnWall(wall, y + 20f)
                     play("burn")
                 } else {
                     x = wall - 25f
                     hero.react(Reaction.DAMAGE)
-                    burst(x, y + 20f, skin.color, 25)
+                    fx.burst(x, y + 20f, skin.color, 16)
+                    fx.hitWall(wall, y + 10f)
                     shake = 10f
                     state = State.FALLING
                     fallSpeed = 0f
@@ -478,7 +468,7 @@ class ZipplopGame(
         hero.land(false)
         val p = platforms[to]
         p.dip = 1f
-        burst(x, y, Color.LIGHT_GRAY, 5)
+        fx.land(x, y)
         val advanced = to > current
         current = to
         if (!advanced) {
@@ -495,13 +485,14 @@ class ZipplopGame(
             advance(Mission.PERFECT)
             hero.react(if (combo % 3 == 0) Reaction.VICTORY else Reaction.PERFECT)
             popups.add(Popup(if (combo > 1) "PERFECT x$combo  +$points" else "PERFECT +$points", x, y + 80f, Color.GOLD))
-            burst(x, y, Color.GOLD, 20)
+            fx.perfect(x, y, combo)
+            scorePulse = 1f
             play("perfect")
         } else {
             combo = 0
             score += 1
+            scorePulse = 0.45f
             popups.add(Popup("+1", x, y + 80f, Color.WHITE))
-            burst(x, y, Color.LIGHT_GRAY, 6)
             play("land")
         }
         takeCoin(p)
@@ -511,7 +502,7 @@ class ZipplopGame(
             p.orb = null
             hero.react(Reaction.valueOf(it.name))
             popups.add(Popup("${it.name}!", x, y + 120f, it.color))
-            burst(x, y + 30f, it.color, 16)
+            fx.collect(x, y + 30f, it.color)
             play("power")
         }
         // The magnet also pulls the coins ahead
@@ -534,6 +525,7 @@ class ZipplopGame(
         state = State.DEAD
         deadTime = 0f
         combo = 0
+        fx.splash(x, skin.color)
         save()
         play("die")
         if (score > best) {
@@ -589,9 +581,9 @@ class ZipplopGame(
         for (p in platforms) {
             if (p.drop > 900f) continue
             p.orb?.let { scenery.orb(batch, it, p.x, GROUND + 70f + 6f * MathUtils.sin(clock * 3f + p.baseX), clock) }
-            if (p.coin) scenery.coin(batch, p.x, GROUND + 38f, clock)
+            if (p.coin) scenery.coin(batch, p.x, coinY(p), clock)
         }
-        for (d in trail) scenery.light(batch, d.x, d.y, 90f * d.life, color, minOf(1f, d.life * 2.4f))
+        fx.drawTrail(batch, scenery, color)
         // A power's glow goes behind the jelly, so it never washes out the face
         power?.let {
             batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE)
@@ -602,7 +594,9 @@ class ZipplopGame(
             if (platforms.any { x in it } && state != State.FALLING && state != State.DEAD) {
                 hero.drawShadow(painter, x, GROUND - dip, y - GROUND)
             }
-            hero.draw(painter, x, y - dip, skin.hat)
+            // Trembles when the charge is nearly full
+            val strain = if (state == State.CHARGING) maxOf(0f, charge / 1.2f - 0.7f) * 4f else 0f
+            hero.draw(painter, x + strain * MathUtils.sin(clock * 55f), y - dip, skin.hat)
         }
         batch.end()
 
@@ -613,18 +607,20 @@ class ZipplopGame(
             shapes.end()
         }
 
+        Gdx.gl.glEnable(GL20.GL_BLEND)
+        shapes.begin(ShapeRenderer.ShapeType.Filled)
+        fx.drawShapes(shapes)
+        shapes.end()
+
         batch.begin()
-        for (q in particles) {
-            val alpha = minOf(1f, q.life * 2f)
-            scenery.light(batch, q.x, q.y, 4f + 10f * q.life, q.color, alpha)
-            scenery.star(batch, q.x, q.y, 5f + 14f * q.life, q.color, alpha)
-        }
+        fx.drawSprites(batch, scenery)
         // Glows use additive blending
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE)
         for (p in platforms) {
             if (p.drop > 900f) continue
-            p.orb?.let { scenery.light(batch, p.x, GROUND + 70f, 46f, it.color, 0.45f) }
-            if (p.coin) scenery.light(batch, p.x, GROUND + 38f, 28f, Color.GOLD, 0.4f)
+            val pulse = MathUtils.sin(clock * 4f + p.baseX)
+            p.orb?.let { scenery.light(batch, p.x, GROUND + 70f + 6f * MathUtils.sin(clock * 3f + p.baseX), 46f + 5f * pulse, it.color, 0.45f) }
+            if (p.coin) scenery.light(batch, p.x, coinY(p), 26f + 4f * pulse, Color.GOLD, 0.35f)
         }
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
         batch.end()
@@ -639,6 +635,8 @@ class ZipplopGame(
 
         drawHud()
     }
+
+    private fun coinY(p: Platform) = GROUND + 38f + 4f * MathUtils.sin(clock * 3f + p.baseX)
 
     private fun text(value: String, x: Float, y: Float, size: Float, color: Color, alpha: Float = 1f) {
         font.data.setScale(size / 64f)
@@ -664,7 +662,13 @@ class ZipplopGame(
         world.apply()
         batch.projectionMatrix = world.camera.combined
         batch.begin()
-        for (q in popups) text(q.text, q.x, q.y, 24f, q.color, minOf(1f, q.life * 2f))
+        for (q in popups) {
+            // Grows past its size, then settles
+            val age = 1f - q.life
+            val pop = if (age < 0.12f) 0.6f + age * 5f else maxOf(1f, 1.2f - (age - 0.12f) * 2f)
+            val size = if (q.text.startsWith("PERFECT")) 30f else 24f
+            text(q.text, q.x, q.y, size * pop, q.color, minOf(1f, q.life * 2f))
+        }
         batch.end()
 
         hud.apply(true)
@@ -674,7 +678,13 @@ class ZipplopGame(
         Gdx.gl.glEnable(GL20.GL_BLEND)
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         if (playing) art.progress(w / 2, h - 178f, 160f, progress.toFloat() / mission.goal)
-        if (state == State.DEAD) art.panel(w / 2 - 180f, h / 2 - 20f, 360f, 280f, 0.6f)
+        val left = 1f - minOf(1f, deadTime / 0.45f)
+        val slide = if (state == State.DEAD) -90f * left * left * left else 0f
+        val shown = 1f - left
+        if (state == State.DEAD) {
+            art.fade(w, h, 0.3f * shown)
+            art.panel(w / 2 - 180f, h / 2 - 20f + slide, 360f, 280f, 0.6f * shown)
+        }
         art.speaker(w - 50f, h - 60f, muted)
         if (playing) art.pauseIcon(50f, h - 60f)
         if (state == State.MENU) art.button(w / 2, 150f, 220f, 70f, Color.ROYAL)
@@ -700,14 +710,14 @@ class ZipplopGame(
             shapes.begin(ShapeRenderer.ShapeType.Filled)
         }
         if (state == State.PAUSED) art.fade(w, h, 0.55f)
-        if (fade > 0f) art.fade(w, h, fade)
+        if (fade > 0f) art.fade(w, h, fade * fade)
         shapes.end()
 
         batch.projectionMatrix = hud.camera.combined
         batch.begin()
         if (state == State.DEAD) {
-            panelHero.drawShadow(painter, w / 2, h / 2 + 260f, 0f, 1.4f)
-            panelHero.draw(painter, w / 2, h / 2 + 260f, skin.hat, 1.4f)
+            panelHero.drawShadow(painter, w / 2, h / 2 + 260f + slide, 0f, 1.4f)
+            panelHero.draw(painter, w / 2, h / 2 + 260f + slide, skin.hat, 1.4f)
         }
         when (state) {
             State.MENU -> {
@@ -734,13 +744,13 @@ class ZipplopGame(
                 text("TAP TO RESUME", w / 2, h / 2 + 10f, 28f, Color.GOLD)
             }
             State.DEAD -> {
-                text("GAME OVER", w / 2, h / 2 + 230f, 40f, Color.WHITE)
-                text("$score", w / 2, h / 2 + 165f, 70f, Color.GOLD)
-                text(if (newBest) "NEW BEST!" else "BEST $best", w / 2, h / 2 + 75f, 26f, Color.WHITE)
-                text("TAP TO RETRY", w / 2, h / 2 + 25f, 24f, Color.LIME)
+                text("GAME OVER", w / 2, h / 2 + 230f + slide, 40f, Color.WHITE)
+                text("$score", w / 2, h / 2 + 165f + slide, 70f, Color.GOLD)
+                text(if (newBest) "NEW BEST!" else "BEST $best", w / 2, h / 2 + 75f + slide, 26f, Color.WHITE)
+                text("TAP TO RETRY", w / 2, h / 2 + 25f + slide, 24f, Color.LIME)
             }
             else -> {
-                text("$score", w / 2, h - 50f, 64f, Color.WHITE)
+                text("$score", w / 2, h - 50f, 64f * (1f + 0.3f * scorePulse), if (scorePulse > 0.5f) Color.GOLD else Color.WHITE)
                 text("BEST $best", w / 2, h - 122f, 20f, Color.WHITE, 0.7f)
                 text("${mission.title} $progress/${mission.goal}", w / 2, h - 188f, 16f, Color.WHITE, 0.85f)
                 power?.let {
