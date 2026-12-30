@@ -140,6 +140,9 @@ class Environment(sprites: TextureAtlas) : Disposable {
         if (old != null) landmarks(batch, old, previous, w, ground, scroll, time, 1f - step(mix, 2))
         landmarks(batch, next, current, w, ground, scroll, time, if (old != null) step(mix, 2) else 1f)
 
+        if (old != null) distant(batch, w, h, ground, scroll, time, previous, 1f - step(mix, 2))
+        distant(batch, w, h, ground, scroll, time, current, if (old != null) step(mix, 2) else 1f)
+
         fade(batch, old?.near, next.near, w, base, scroll * 0.4f, NEAR_W, NEAR_H, step(mix, 3), mix)
 
         // Air between the scenery and the platforms, so the game stays readable
@@ -206,7 +209,20 @@ class Environment(sprites: TextureAtlas) : Disposable {
 
     // Stars, aurora and shooting stars sit on the sky, behind the mountains
     private fun skyLife(batch: SpriteBatch, w: Float, h: Float, time: Float, index: Int, alpha: Float) {
-        if (alpha <= 0f || (index != 2 && index != 3)) return
+        if (alpha <= 0f) return
+        if (index == 1) {
+            // Slow clouds catching the last sun
+            for (i in 0 until 5) {
+                val width = 170f + 120f * hash(i, 91)
+                val x = wrap(hash(i, 92) * w + time * (4f + 5f * hash(i, 93)), w + width * 2f) - width
+                batch.setColor(1f, 0.72f + 0.16f * hash(i, 94), 0.62f, 0.3f * alpha)
+                val y = h * (0.62f + 0.07f * i)
+                dot(batch, glow, x, y, width, width * 0.22f)
+                dot(batch, glow, x + width * 0.22f, y + 9f, width * 0.6f, width * 0.2f)
+            }
+            return
+        }
+        if (index != 2 && index != 3) return
         additive(batch)
         if (index == 2) {
             for (i in 0 until 36) {
@@ -234,6 +250,66 @@ class Environment(sprites: TextureAtlas) : Disposable {
         normal(batch)
     }
 
+    // Far-off movement, between the painted hills and the near plants
+    private fun distant(batch: SpriteBatch, w: Float, h: Float, ground: Float, scroll: Float, time: Float, index: Int, alpha: Float) {
+        if (alpha <= 0f) return
+        if (index < 2) {
+            // Now and then a few birds cross
+            val phase = wrap(time + index * 7f, 17f)
+            if (phase < 11f) for (i in 0 until 3) {
+                val x = -40f + phase * (w + 120f) / 11f - i * 24f
+                val y = h * 0.7f + 13f * hash(i, 95) * i + 6f * MathUtils.sin(time + i)
+                val flap = 16f + 26f * MathUtils.sin(time * 8f + i * 2f)
+                batch.setColor(0.16f, 0.2f, 0.25f, 0.55f * alpha)
+                dot(batch, glow, x - 4f, y, 12f, 3f, -flap)
+                dot(batch, glow, x + 4f, y, 12f, 3f, flap)
+            }
+        }
+        when (index) {
+            0 -> for (i in 0 until 5) {
+                // Tiny insects hovering in pairs of wings
+                val x = wrap(hash(i, 96) * w - scroll * 0.3f, w) + MathUtils.sin(time * 2.3f + i) * 18f + MathUtils.sin(time * 5.1f + i * 3f) * 5f
+                val y = ground + 20f + 110f * hash(i, 97) + MathUtils.cos(time * 3.1f + i) * 9f
+                batch.setColor(1f, 1f, 1f, 0.6f * alpha)
+                dot(batch, glow, x, y + 2f, 7f, 2f + 2f * MathUtils.sin(time * 40f + i))
+                batch.setColor(0.15f, 0.12f, 0.05f, 0.85f * alpha)
+                dot(batch, glow, x, y, 5f, 4f)
+            }
+            1 -> {
+                additive(batch)
+                batch.setColor(1f, 0.5f, 0.2f, (0.07f + 0.04f * MathUtils.sin(time * 0.4f)) * alpha)
+                dot(batch, glow, w * 0.7f, h * 0.62f, h * 0.9f)
+                normal(batch)
+            }
+            2 -> {
+                additive(batch)
+                // The moon breathes, and small lamps glimmer far away
+                batch.setColor(0.6f, 0.72f, 1f, (0.09f + 0.05f * MathUtils.sin(time * 0.3f)) * alpha)
+                dot(batch, glow, w * 0.74f, h * 0.78f, h * 0.55f)
+                for (i in 0 until 9) {
+                    val x = wrap(hash(i, 98) * w - scroll * 0.1f, w)
+                    val y = ground - 10f + 90f * hash(i, 99)
+                    batch.setColor(if (i % 3 == 0) 0.5f else 1f, 0.8f, if (i % 3 == 0) 1f else 0.45f,
+                        (0.35f + 0.25f * MathUtils.sin(time * (0.7f + hash(i, 100)) + i)) * alpha)
+                    dot(batch, glow, x, y, 9f)
+                }
+                normal(batch)
+            }
+            else -> for (i in 0 until 4) {
+                // Cold mist sliding along the ground
+                val x = wrap(hash(i, 101) * w + time * (9f + 6f * i) + gust(time) * 0.5f - scroll * 0.12f, w + 400f) - 200f
+                batch.setColor(0.86f, 0.93f, 1f, 0.2f * alpha)
+                dot(batch, glow, x, ground - 30f + 34f * i, 360f, 46f)
+            }
+        }
+    }
+
+    // Distance the wind has pushed things: a soft gust every 11 seconds, never jumping back
+    private fun gust(time: Float) = MathUtils.floor(time / 11f) * 190f + 190f * smooth((wrap(time, 11f) - 7f) / 3f)
+
+    // 0 in calm air, 1 at the height of a gust
+    private fun gustStrength(time: Float) = MathUtils.sin(MathUtils.clamp((wrap(time, 11f) - 7f) / 3f, 0f, 1f) * MathUtils.PI)
+
     // Slow beams falling from the sun or moon in the upper right
     private fun lightShafts(batch: SpriteBatch, w: Float, h: Float, time: Float, index: Int) {
         additive(batch)
@@ -256,7 +332,7 @@ class Environment(sprites: TextureAtlas) : Disposable {
         if (index == 3) {
             for (i in 0 until 60) {
                 val speed = 20f + 34f * hash(i, 31)
-                val x = wrap(hash(i, 32) * w - scroll * 0.2f + MathUtils.sin(time * 0.8f + i) * 14f, w)
+                val x = wrap(hash(i, 32) * w - scroll * 0.2f + MathUtils.sin(time * 0.8f + i) * 14f + gust(time) * (0.5f + 0.5f * hash(i, 34)), w)
                 val y = h - wrap(hash(i, 33) * h + time * speed, h)
                 batch.setColor(1f, 1f, 1f, alpha * (0.45f + 0.4f * hash(i, 34)))
                 dot(batch, glow, x, y, 4f + 7f * hash(i, 31))
@@ -352,11 +428,17 @@ class Environment(sprites: TextureAtlas) : Disposable {
     private fun closeSnow(batch: SpriteBatch, w: Float, h: Float, scroll: Float, time: Float, alpha: Float) {
         for (i in 0 until 14) {
             val speed = 55f + 45f * hash(i, 81)
-            val x = wrap(hash(i, 82) * w - scroll * 0.6f + MathUtils.sin(time + i) * 24f, w + 40f) - 20f
+            val x = wrap(hash(i, 82) * w - scroll * 0.6f + MathUtils.sin(time + i) * 24f + gust(time) * 1.3f, w + 40f) - 20f
             val y = h - wrap(hash(i, 83) * h + time * speed, h)
             val size = 9f + 10f * hash(i, 84)
             batch.setColor(1f, 1f, 1f, 0.7f * alpha)
             dot(batch, flake, x, y, size, size, time * 30f + i * 50f)
+        }
+        val wind = gustStrength(time)
+        if (wind > 0f) for (i in 0 until 7) {
+            val x = wrap(hash(i, 85) * w + gust(time) * 2.6f, w + 200f) - 100f
+            batch.setColor(0.95f, 0.98f, 1f, 0.22f * wind * alpha)
+            dot(batch, glow, x, h * (0.12f + 0.7f * hash(i, 86)), 130f, 5f, -4f)
         }
     }
 
