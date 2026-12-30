@@ -1,0 +1,29 @@
+Device: Android SDK built for x86_64, API 34, 1080x2340
+Memory v0.6 in game: 46529 KB PSS
+PASS upgrade over v0.6 kept saved data
+Memory new build in game: 46648 KB PSS
+PASS back button pauses the game
+PASS pause screen dims the game (70 vs 157)
+PASS game over screen reached
+A/B world 0: v0.6 12.0 fps, new 14.0 fps
+A/B world 1: v0.6 12.0 fps, new 13.7 fps
+A/B world 2: v0.6 12.0 fps, new 14.0 fps
+A/B world 3: v0.6 12.0 fps, new 13.7 fps
+A/B memory: v0.6 45835 KB, new 46809 KB
+PASS coins saved on background (77 -> 92)
+PASS size 480x800: menu and 4 worlds ran without crash
+PASS size 720x1280: menu and 4 worlds ran without crash
+PASS size 1080x2400: menu and 4 worlds ran without crash
+PASS size 1600x2560: menu and 4 worlds ran without crash
+minute 1: 47405 KB PSS
+minute 2: 47807 KB PSS
+minute 3: 47819 KB PSS
+minute 4: 47855 KB PSS
+minute 5: 47933 KB PSS
+minute 6: 47966 KB PSS
+minute 7: 47950 KB PSS
+minute 8: 47938 KB PSS
+minute 9: 48030 KB PSS
+minute 10: 48043 KB PSS
+PASS 10 minute session without crash (128 stat lines)
+last: fps=10 worstMs=116 javaKB=3523 nativeKB=24922 platforms=10 particles=7 jumps=343 score=1201 world=0
