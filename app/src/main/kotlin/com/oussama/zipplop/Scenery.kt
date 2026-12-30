@@ -111,7 +111,11 @@ class Scenery : Disposable {
     /** Lights blend additively; wrap calls between lightsOn and lightsOff. */
     fun lightsOn(batch: SpriteBatch) = batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE)
 
-    fun lightsOff(batch: SpriteBatch) = batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
+    fun lightsOff(batch: SpriteBatch) {
+        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
+        // The batch only applies this at its next draw; shapes drawn before that need it now
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
+    }
 
     fun glow(batch: SpriteBatch, x: Float, y: Float, radius: Float, c: Color, alpha: Float) {
         batch.setColor(c.r, c.g, c.b, alpha)

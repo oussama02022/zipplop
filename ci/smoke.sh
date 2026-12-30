@@ -73,6 +73,15 @@ adb logcat -c
 adb shell input keyevent BACK; shot screen-pause 3
 if saw paused; then note "PASS back button pauses the game"; else note "FAIL back button did not pause"; exit 1; fi
 tap_center; sleep 1; shot screen-resumed 1
+python3 - <<'PY' | tee -a $R
+from PIL import Image
+def light(n):
+    im = Image.open(f"shots/{n}.png").convert("L").crop((0, 400, 200, 800))
+    return sum(im.getdata()) / (im.width * im.height)
+a, b = light("screen-pause"), light("screen-resumed")
+print(("PASS" if a < b * 0.7 else "FAIL") + f" pause screen dims the game ({a:.0f} vs {b:.0f})")
+PY
+! grep -q "^FAIL" $R
 start; adb shell input tap $((W/2)) $(up 150); shot screen-shop 2
 adb shell input keyevent BACK; shot screen-back-to-menu 2
 start; adb logcat -c; tap_center; sleep 1
@@ -101,7 +110,7 @@ fi
 # 4. Coins must survive the app going to the background mid run
 write_prefs LIME; start -a android.intent.action.MAIN --ez auto true; sleep 20
 adb shell input keyevent HOME; sleep 3
-coins=$(prefs | grep -o 'name="coins" value="[0-9]*"' | grep -o '[0-9]*"' | tr -d '"')
+coins=$(prefs | sed -n 's/.*name="coins" value="\([0-9]*\)".*/\1/p')
 if [ "${coins:-0}" -gt 77 ]; then note "PASS coins saved on background (77 -> $coins)"
 else note "FAIL coins not saved on background ($coins)"; exit 1; fi
 

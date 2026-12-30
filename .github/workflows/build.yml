@@ -64,6 +64,7 @@ jobs:
         with:
           name: baseline-apk
           path: baseline
+      - run: python3 -m pip install --quiet pillow
       - name: Get the previous release (v0.6) for the upgrade test
         continue-on-error: true
         uses: actions/download-artifact@v4
