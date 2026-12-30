@@ -18,7 +18,12 @@ import com.badlogic.gdx.math.MathUtils
 import com.badlogic.gdx.utils.ScreenUtils
 import com.badlogic.gdx.utils.viewport.ExtendViewport
 
-class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
+/** startWorld, stats and autoPlay are only set by automatic tests on debug builds. */
+class ZipplopGame(
+    private val startWorld: Int = 0,
+    private val stats: Boolean = false,
+    private val autoPlay: Boolean = false,
+) : ApplicationAdapter() {
     private lateinit var shapes: ShapeRenderer
     private lateinit var batch: SpriteBatch
     private lateinit var font: BitmapFont
@@ -54,6 +59,11 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
     private val popups = mutableListOf<Popup>()
     private val trail = mutableListOf<TrailDot>()
     private val touch = Vector2()
+    private val skins = Skin.values()
+    private val ink = Color.valueOf("16203a")
+    private val blue = Color.valueOf("3f74e8")
+    private val green = Color.valueOf("2f8f3a")
+    private val orange = Color.valueOf("f08a24")
     private val layout = GlyphLayout()
     private var clock = 0f
     private var deadTime = 0f
@@ -70,6 +80,14 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
     private var uses = 0
     private var mission = Mission.PERFECT
     private var progress = 0
+    private val rockTint = Color()
+    private val grassTint = Color()
+    private var top = 800f // highest usable HUD position, below a camera notch
+    private var idleTime = 0f
+    private var statTime = 0f
+    private var statFrames = 0
+    private var statWorst = 0f
+    private var jumps = 0
 
     override fun create() {
         shapes = ShapeRenderer()
@@ -166,7 +184,7 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
     private fun soundButton(): Boolean {
         if (!Gdx.input.justTouched()) return false
         hud.unproject(touch.set(Gdx.input.x.toFloat(), Gdx.input.y.toFloat()))
-        if (touch.dst(hud.worldWidth - 50f, hud.worldHeight - 60f) > 45f) return false
+        if (touch.dst(hud.worldWidth - 50f, top - 60f) > 45f) return false
         muted = !muted
         if (muted) music.pause() else music.play()
         val prefs = Gdx.app.getPreferences("zipplop")
@@ -181,10 +199,13 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
         prefs.putString("skin", skin.name)
         prefs.putInteger("mission", mission.ordinal)
         prefs.putInteger("progress", progress)
+        prefs.putInteger("best", maxOf(best, score))
         prefs.flush()
     }
 
-    private fun owned(s: Skin) = s.price == 0 || Gdx.app.getPreferences("zipplop").getBoolean("own_${s.name}", false)
+    private fun owned(s: Skin) = s.price == 0 || bought[s.ordinal]
+
+    private val bought by lazy { BooleanArray(skins.size) { Gdx.app.getPreferences("zipplop").getBoolean("own_${skins[it].name}", false) } }
 
     private fun tapped(cx: Float, cy: Float, w: Float, h: Float): Boolean {
         if (!Gdx.input.justTouched()) return false
@@ -192,7 +213,7 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
         return kotlin.math.abs(touch.x - cx) <= w / 2 && kotlin.math.abs(touch.y - cy) <= h / 2
     }
 
-    private fun shopRow(i: Int) = hud.worldHeight - 250f - i * 95f
+    private fun shopRow(i: Int) = top - 235f - i * 92f
 
     private fun shop() {
         for ((i, s) in Skin.values().withIndex()) {
@@ -202,6 +223,7 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
                 coins -= s.price
                 val prefs = Gdx.app.getPreferences("zipplop")
                 prefs.putBoolean("own_${s.name}", true)
+                bought[s.ordinal] = true
                 prefs.flush()
             }
             skin = s
@@ -217,10 +239,14 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
         if (!playing) return
         resumeState = if (state == State.CHARGING) State.IDLE else state
         state = State.PAUSED
+        shake = 0f
+        save()
     }
 
+    // Called when the app goes to the background: never lose coins or progress
     override fun pause() {
         pauseGame()
+        save()
     }
 
     private fun backKey() {
@@ -229,6 +255,7 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
             state == State.MENU -> Gdx.app.exit()
             playing -> pauseGame()
             else -> {
+                best = maxOf(best, score)
                 reset()
                 state = State.MENU
             }
@@ -278,9 +305,10 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
             return
         }
         movePlatforms(dt)
+        if (autoPlay) playAlone(dt)
         wobbleSpeed += (-220f * wobble - 9f * wobbleSpeed) * dt
         wobble += wobbleSpeed * dt
-        if (playing && tapped(50f, hud.worldHeight - 60f, 80f, 80f)) pauseGame()
+        if (playing && tapped(50f, top - 60f, 80f, 80f)) pauseGame()
         else if (!pressedSound) when (state) {
             State.MENU -> if (tapped(hud.worldWidth / 2, 150f, 220f, 70f)) state = State.SHOP
                 else if (Gdx.input.justTouched()) state = State.IDLE
@@ -340,8 +368,26 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
             world1 = wanted
             worldMix = 0f
         }
-        worldMix = minOf(1f, worldMix + dt)
+        worldMix = minOf(1f, worldMix + dt * 0.7f)
         cameraX = MathUtils.lerp(cameraX, x + 140f, minOf(1f, 6f * dt))
+    }
+
+    // Test player: jumps towards the next platform, now and then a little off centre
+    private fun playAlone(dt: Float) {
+        idleTime = if (state == State.IDLE || state == State.MENU || state == State.DEAD) idleTime + dt else 0f
+        if (idleTime < 0.25f) return
+        idleTime = 0f
+        when (state) {
+            State.MENU -> state = State.IDLE
+            State.DEAD -> reset()
+            State.IDLE -> {
+                val t = platforms[current + 1]
+                val landing = if (t.range > 0f && power != Power.ICE) t.baseX + t.range * MathUtils.sin(t.phase + 1.8f * JUMP_TIME) else t.x
+                val miss = if (MathUtils.randomBoolean(0.5f)) MathUtils.random(-22f, 22f) else 0f
+                startJump(landing + miss - x, JUMP_HEIGHT)
+            }
+            else -> {}
+        }
     }
 
     // The shield puts the jelly back on a safe platform
@@ -350,6 +396,7 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
         if (platforms[current].gone) current++
         val p = platforms[current]
         platforms.getOrNull(current + 1)?.barrierX = null
+        if (p.crumble > 0f) p.crumble = CRUMBLE_TIME
         x = p.x
         y = GROUND
         state = State.IDLE
@@ -417,6 +464,7 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
             return
         }
         state = State.IDLE
+        jumps++
         bounce = 1f
         wobbleSpeed = 9f
         val p = platforms[to]
@@ -487,44 +535,40 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
     }
 
     override fun render() {
-        update(minOf(Gdx.graphics.deltaTime, 1f / 30f))
+        val delta = Gdx.graphics.deltaTime
+        update(minOf(delta, 1f / 30f))
         ScreenUtils.clear(0f, 0f, 0f, 1f)
+        drawBackground()
+        drawWorld()
+        drawHud()
+        if (stats) logStats(delta)
+    }
 
+    private fun drawBackground() {
         val theme = THEMES[world1]
+        val old = THEMES[previousWorld]
+        rockTint.set(old.rock).lerp(theme.rock, worldMix)
+        grassTint.set(old.grass).lerp(theme.grass, worldMix)
 
-        // Painted background, in screen coordinates
         hud.apply(true)
+        val w = hud.worldWidth
+        val h = hud.worldHeight
         batch.projectionMatrix = hud.camera.combined
         batch.begin()
-        if (worldMix < 1f) scenery.background(batch, hud.worldWidth, hud.worldHeight, cameraX, THEMES[previousWorld], 1f)
-        scenery.background(batch, hud.worldWidth, hud.worldHeight, cameraX, theme, worldMix)
+        if (worldMix < 1f) scenery.background(batch, w, h, cameraX, previousWorld, 1f)
+        scenery.background(batch, w, h, cameraX, world1, worldMix)
         batch.end()
         shapes.projectionMatrix = hud.camera.combined
         Gdx.gl.glEnable(GL20.GL_BLEND)
         shapes.begin(ShapeRenderer.ShapeType.Filled)
-        art.weather(hud.worldWidth, hud.worldHeight, clock, theme.weather, cameraX)
+        art.weather(w, h, clock, if (worldMix < 0.5f) old.weather else theme.weather, cameraX)
         shapes.end()
+    }
 
-        // Game world
-        world.apply()
-        world.camera.position.set(
-            cameraX + MathUtils.random(-shake, shake),
-            400f + MathUtils.random(-shake, shake),
-            0f,
-        )
-        world.camera.update()
-        batch.projectionMatrix = world.camera.combined
-        batch.begin()
-        for (p in platforms) if (p.drop <= 900f) scenery.platform(batch, p, theme, p.x + art.shake(p, clock), art.sink(p))
-        batch.end()
-        shapes.projectionMatrix = world.camera.combined
-        Gdx.gl.glEnable(GL20.GL_BLEND)
-        shapes.begin(ShapeRenderer.ShapeType.Filled)
-        for (p in platforms) art.platform(p, clock)
-        for (p in platforms) if (p.coin) art.coin(p.x, GROUND + 38f, clock)
+    private fun drawWorld() {
+        val theme = THEMES[world1]
+        val snow = MathUtils.lerp(THEMES[previousWorld].snow, theme.snow, worldMix)
         val color = power?.color ?: skin.color
-        for (d in trail) art.dot(d.x, d.y, 60f * d.life, color, d.life * 1.6f)
-        if (platforms.any { x in it } && state != State.FALLING && state != State.DEAD) art.shadow(x, y - GROUND)
         val squash = when (state) {
             State.CHARGING -> charge / 1.2f
             // Stretch with vertical speed while flying
@@ -535,30 +579,76 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
         val falling = state == State.FALLING || state == State.DEAD
         val look = if (state == State.JUMPING) 1f else if (falling) -1f else 0f
         val dip = if (state == State.IDLE || state == State.CHARGING) 7f * MathUtils.sin(platforms[current].dip * MathUtils.PI) else 0f
-        shapes.end()
+        val jy = y - dip
+
+        world.apply()
+        world.camera.position.set(
+            cameraX + MathUtils.random(-shake, shake),
+            400f + MathUtils.random(-shake, shake),
+            0f,
+        )
+        world.camera.update()
+
+        batch.projectionMatrix = world.camera.combined
         batch.begin()
-        scenery.jelly(batch, x, y - dip, squash, color)
+        for (p in platforms) if (p.drop <= 900f) {
+            val px = p.x + art.shake(p, clock)
+            scenery.platform(batch, p, rockTint, grassTint, snow, px, art.sink(p))
+            scenery.props(batch, p, clock, px, art.sink(p))
+        }
+        for (d in trail) scenery.dot(batch, d.x, d.y, 130f * d.life, 130f * d.life, color, d.life * 1.6f)
+        if (!falling && platforms.any { x in it }) {
+            val k = 1f / (1f + (y - GROUND) / 90f)
+            scenery.dot(batch, x, GROUND - 1f, 54f * k, 12f * k, Color.BLACK, 0.45f * k)
+        }
         batch.end()
+
+        shapes.projectionMatrix = world.camera.combined
         Gdx.gl.glEnable(GL20.GL_BLEND)
         shapes.begin(ShapeRenderer.ShapeType.Filled)
-        art.face(x, y - dip, squash, clock, look, falling, skin.hat)
-        for (q in particles) art.dot(q.x, q.y, 2f + 5f * q.life, q.color, minOf(1f, q.life * 2f))
+        for (p in platforms) art.details(p, clock)
+        shapes.end()
+
+        batch.begin()
+        scenery.jelly(batch, x, jy, squash, color)
+        batch.end()
+
+        Gdx.gl.glEnable(GL20.GL_BLEND)
+        shapes.begin(ShapeRenderer.ShapeType.Filled)
+        art.face(x, jy, squash, clock, look, falling)
         if (state == State.CHARGING) art.powerBar(x, y + 70f, charge)
         shapes.end()
 
-        // Glows use additive blending
-        Gdx.gl.glEnable(GL20.GL_BLEND)
-        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE)
-        shapes.begin(ShapeRenderer.ShapeType.Filled)
-        for (p in platforms) {
-            p.orb?.let { art.glow(p.x, GROUND + 70f, 55f, it.color) }
-            if (p.coin) art.glow(p.x, GROUND + 38f, 30f, Color.GOLD)
+        batch.begin()
+        scenery.hat(batch, x, jy, squash, skin.hat)
+        for (q in particles) {
+            val size = 4f + 10f * q.life
+            scenery.dot(batch, q.x, q.y, size, size, q.color, minOf(1f, q.life * 2f))
         }
-        power?.let { art.glow(x, y + 22f, 70f, it.color) }
-        shapes.end()
-        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
+        scenery.lightsOn(batch)
+        for (p in platforms) {
+            p.orb?.let { scenery.glow(batch, p.x, scenery.orbY(p, clock), 52f + 4f * MathUtils.sin(clock * 6f), it.color, 0.55f) }
+            if (p.coin) scenery.glow(batch, p.x, GROUND + 38f, 28f, Color.GOLD, 0.25f)
+        }
+        power?.let { scenery.glow(batch, x, y + 22f, 66f, it.color, 0.6f) }
+        scenery.lightsOff(batch)
+        batch.end()
+    }
 
-        drawHud()
+    private fun logStats(delta: Float) {
+        statTime += delta
+        statFrames++
+        if (delta > statWorst) statWorst = delta
+        if (statTime < 5f) return
+        Gdx.app.log(
+            "PERF",
+            "fps=${(statFrames / statTime).toInt()} worstMs=${(statWorst * 1000).toInt()} " +
+                "javaKB=${Gdx.app.javaHeap / 1024} nativeKB=${Gdx.app.nativeHeap / 1024} " +
+                "platforms=${platforms.size} particles=${particles.size} jumps=$jumps score=$score world=$world1",
+        )
+        statTime = 0f
+        statFrames = 0
+        statWorst = 0f
     }
 
     private fun text(value: String, x: Float, y: Float, size: Float, color: Color, alpha: Float = 1f) {
@@ -582,50 +672,80 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
         hud.apply(true)
         val w = hud.worldWidth
         val h = hud.worldHeight
+        val dim = when (state) {
+            State.SHOP -> 0.6f
+            State.PAUSED -> 0.55f
+            State.DEAD -> 0.25f
+            else -> 0f
+        }
         shapes.projectionMatrix = hud.camera.combined
-        Gdx.gl.glEnable(GL20.GL_BLEND)
-        shapes.begin(ShapeRenderer.ShapeType.Filled)
-        if (playing) art.progress(w / 2, h - 178f, 160f, progress.toFloat() / mission.goal)
-        if (state == State.DEAD) art.panel(w / 2 - 180f, h / 2 - 20f, 360f, 280f, 0.6f)
-        art.speaker(w - 50f, h - 60f, muted)
-        if (playing) art.pauseIcon(50f, h - 60f)
-        if (state == State.MENU) art.button(w / 2, 150f, 220f, 70f, Color.ROYAL)
-        if (state == State.SHOP) {
-            art.fade(w, h, 0.6f)
-            art.speaker(w - 50f, h - 60f, muted)
-            for ((i, s) in Skin.values().withIndex()) {
-                val y = shopRow(i)
-                art.button(w / 2, y, 380f, 80f, if (s == skin) Color.FOREST else Color.DARK_GRAY)
-            }
-            art.button(w / 2, 90f, 220f, 70f, Color.ROYAL)
-            shapes.end()
-            batch.projectionMatrix = hud.camera.combined
-            batch.begin()
-            for ((i, s) in Skin.values().withIndex()) scenery.jelly(batch, w / 2 - 145f, shopRow(i) - 28f, 0f, s.color)
-            batch.end()
+        if (dim > 0f) {
             Gdx.gl.glEnable(GL20.GL_BLEND)
             shapes.begin(ShapeRenderer.ShapeType.Filled)
-            for ((i, s) in Skin.values().withIndex()) art.face(w / 2 - 145f, shopRow(i) - 28f, 0f, clock, 0f, false, s.hat)
+            art.fade(w, h, dim)
+            shapes.end()
         }
-        if (state == State.PAUSED) art.fade(w, h, 0.55f)
-        if (fade > 0f) art.fade(w, h, fade)
+
+        batch.projectionMatrix = hud.camera.combined
+        batch.begin()
+        scenery.button(batch, w - 50f, top - 60f, 58f, 58f, ink, 0.55f)
+        if (playing) {
+            scenery.button(batch, 50f, top - 60f, 58f, 58f, ink, 0.55f)
+            scenery.button(batch, w / 2, top - 130f, 230f, 190f, ink, 0.3f)
+        }
+        if (state == State.MENU) {
+            scenery.button(batch, w / 2, h - 340f, 420f, 130f, ink, 0.45f)
+            scenery.button(batch, w / 2, h - 455f, 300f, 76f, orange)
+            scenery.button(batch, w / 2, 150f, 220f, 70f, blue)
+        }
+        if (state == State.DEAD) scenery.button(batch, w / 2, h / 2 + 125f, 370f, 300f, ink, 0.85f)
+        if (state == State.SHOP) {
+            for ((i, s) in skins.withIndex()) {
+                val y = shopRow(i)
+                scenery.button(batch, w / 2, y, 390f, 78f, if (s == skin) green else ink, 0.95f)
+                scenery.jelly(batch, w / 2 - 145f, y - 28f, 0f, s.color)
+            }
+            scenery.button(batch, w / 2, 90f, 220f, 70f, blue)
+        }
+        batch.end()
+
+        Gdx.gl.glEnable(GL20.GL_BLEND)
+        shapes.begin(ShapeRenderer.ShapeType.Filled)
+        art.speaker(w - 50f, top - 60f, muted)
+        if (playing) {
+            art.pauseIcon(50f, top - 60f)
+            art.progress(w / 2, top - 178f, 160f, progress.toFloat() / mission.goal)
+        }
+        if (state == State.SHOP) for ((i, _) in skins.withIndex()) art.face(w / 2 - 145f, shopRow(i) - 28f, 0f, clock, 0f, false)
         shapes.end()
+
+        if (state == State.SHOP) {
+            batch.begin()
+            for ((i, s) in skins.withIndex()) scenery.hat(batch, w / 2 - 145f, shopRow(i) - 28f, 0f, s.hat)
+            batch.end()
+        }
+        if (fade > 0f) {
+            Gdx.gl.glEnable(GL20.GL_BLEND)
+            shapes.begin(ShapeRenderer.ShapeType.Filled)
+            art.fade(w, h, fade)
+            shapes.end()
+        }
 
         batch.projectionMatrix = hud.camera.combined
         batch.begin()
         when (state) {
             State.MENU -> {
-                text("ZIPPLOP", w / 2, h - 210f, 80f, Color.LIME)
-                text("HOLD TO CHARGE, RELEASE TO JUMP", w / 2, h - 310f, 19f, Color.WHITE)
-                text("TAP TO PLAY", w / 2, h - 455f, 34f, Color.GOLD, 0.6f + 0.4f * MathUtils.sin(clock * 5f))
-                text("BEST $best", w / 2, h - 355f, 24f, Color.WHITE)
-                text("COINS $coins", w / 2, h - 390f, 24f, Color.GOLD)
+                text("ZIPPLOP", w / 2, h - 170f, 88f, Color.valueOf("fff2c2"))
+                text("HOLD TO CHARGE, RELEASE TO JUMP", w / 2, h - 297f, 18f, Color.WHITE)
+                text("TAP TO PLAY", w / 2, h - 442f, 32f, Color.WHITE, 0.75f + 0.25f * MathUtils.sin(clock * 5f))
+                text("BEST $best", w / 2, h - 335f, 24f, Color.WHITE)
+                text("COINS $coins", w / 2, h - 368f, 24f, Color.GOLD)
                 text("SKINS", w / 2, 162f, 30f, Color.WHITE)
             }
             State.SHOP -> {
-                text("SKINS", w / 2, h - 80f, 48f, Color.WHITE)
-                text("COINS $coins", w / 2, h - 145f, 28f, Color.GOLD)
-                for ((i, s) in Skin.values().withIndex()) {
+                text("SKINS", w / 2, top - 70f, 48f, Color.WHITE)
+                text("COINS $coins", w / 2, top - 135f, 28f, Color.GOLD)
+                for ((i, s) in skins.withIndex()) {
                     val y = shopRow(i) + 12f
                     text(s.name, w / 2 - 30f, y, 28f, Color.WHITE)
                     val label = if (s == skin) "IN USE" else if (owned(s)) "SELECT" else "${s.price} COINS"
@@ -644,12 +764,12 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
                 text("TAP TO RETRY", w / 2, h / 2 + 25f, 24f, Color.LIME)
             }
             else -> {
-                text("$score", w / 2, h - 50f, 64f, Color.WHITE)
-                text("BEST $best", w / 2, h - 122f, 20f, Color.WHITE, 0.7f)
-                text("${mission.title} $progress/${mission.goal}", w / 2, h - 188f, 16f, Color.WHITE, 0.85f)
+                text("$score", w / 2, top - 50f, 64f, Color.WHITE)
+                text("BEST $best", w / 2, top - 122f, 20f, Color.WHITE, 0.7f)
+                text("${mission.title} $progress/${mission.goal}", w / 2, top - 188f, 16f, Color.WHITE, 0.85f)
                 power?.let {
                     val label = if (it == Power.ICE || it == Power.MAGNET) "${it.name} $uses" else it.name
-                    text(label, w / 2, h - 220f, 24f, it.color)
+                    text(label, w / 2, top - 238f, 24f, it.color)
                 }
             }
         }
@@ -659,6 +779,7 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
     override fun resize(width: Int, height: Int) {
         world.update(width, height)
         hud.update(width, height, true)
+        top = hud.worldHeight - Gdx.graphics.safeInsetTop * hud.worldHeight / maxOf(1, height)
     }
 
     override fun dispose() {

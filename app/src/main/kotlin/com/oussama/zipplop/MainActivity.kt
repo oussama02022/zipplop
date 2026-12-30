@@ -1,20 +1,29 @@
 package com.oussama.zipplop
 
 import android.content.pm.ApplicationInfo
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import com.badlogic.gdx.backends.android.AndroidApplication
 import com.badlogic.gdx.backends.android.AndroidApplicationConfiguration
 
 class MainActivity : AndroidApplication() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Use the whole screen, including the area beside a camera notch
+        if (Build.VERSION.SDK_INT >= 28) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         val config = AndroidApplicationConfiguration().apply {
             numSamples = 4 // smooth edges
             useImmersiveMode = true
         }
-        // Test builds only: the automatic test can start in any world
+        // Test builds only: options used by the automatic tests
         val debuggable = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         val startWorld = if (debuggable) intent.getIntExtra("world", 0) else 0
-        initialize(ZipplopGame(startWorld), config)
+        val auto = debuggable && intent.getBooleanExtra("auto", false)
+        initialize(ZipplopGame(startWorld, stats = debuggable, autoPlay = auto), config)
     }
 }

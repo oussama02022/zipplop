@@ -1,48 +1,105 @@
 #!/bin/bash
-# Installs the game on an emulator, plays a little, takes screenshots, fails on any crash
+# Full test on an emulator: upgrade with saved data, screens, sizes, skins, long session.
+# Any crash fails the run. Results are written to shots/.
 set -e
 PKG=com.oussama.zipplop
+APK=app/build/outputs/apk/debug/app-debug.apk
 mkdir -p shots
+R=shots/results.txt
+note() { echo "$*" | tee -a $R; }
 adb shell settings put secure immersive_mode_confirmations confirmed
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb logcat -c
+adb logcat -G 16M
 
-check() {
-  if ! adb shell pidof $PKG >/dev/null || adb logcat -d | grep -q "FATAL EXCEPTION"; then
-    adb logcat -d | grep -A40 "FATAL EXCEPTION" | tee shots/crash.txt
+crash_check() {
+  if adb logcat -d | grep -q "FATAL EXCEPTION" || ! adb shell pidof $PKG >/dev/null; then
+    adb logcat -d | grep -B5 -A40 "FATAL EXCEPTION" | tee shots/crash.txt
+    note "FAIL crash or app not running: $1"
     exit 1
   fi
 }
-shot() { sleep "$2"; adb exec-out screencap -p > "shots/$1.png"; check; }
-
-read W H < <(adb shell wm size | tail -1 | grep -o '[0-9]*x[0-9]*' | tr x ' ')
-launch() { adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity; sleep 12; }
-# y coordinate (from the top) of a point given in game units from the bottom
+shot() { sleep "$2"; adb exec-out screencap -p > "shots/$1.png"; crash_check "$1"; }
+start() { adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity "$@" >/dev/null; sleep 8; }
+size() { read W H < <(adb shell wm size | tail -1 | grep -o '[0-9]*x[0-9]*' | tr x ' '); }
+tap_center() { adb shell input tap $((W/2)) $((H/2)); }
 up() { awk -v w=$W -v h=$H -v y=$1 'BEGIN{s=w/480; if (h/800<s) s=h/800; printf "%d", h-y*s}'; }
-
-launch
-shot 1-menu 1
-adb shell input tap $((W/2)) $(up 150)
-shot 2-shop 2
-launch
-adb shell input tap $((W/2)) $((H/2))
-shot 3-playing 2
-adb shell input swipe $((W/2)) $((H/2)) $((W/2)) $((H/2)) 2500 &
-shot 4-charging 1
-wait
-shot 5-after-jump 3
-
-# Play many random jumps (and retries) to catch crashes
-for i in $(seq 1 60); do
-  adb shell input swipe $((W/2)) $((H/2)) $((W/2)) $((H/2)) $((200 + RANDOM % 500))
-  sleep 1
-  check
-  [ $((i % 12)) -eq 0 ] && shot "6-random-$i" 0
-done
-for world in 1 2 3; do
+pss() { adb shell dumpsys meminfo $PKG | awk '/TOTAL PSS:/{print $3; exit} /^ *TOTAL /{print $2; exit}'; }
+prefs() { adb shell run-as $PKG cat shared_prefs/zipplop.xml; }
+write_prefs() { # skin
   adb shell am force-stop $PKG
-  adb shell am start -W -n $PKG/.MainActivity --ei world $world; sleep 10
-  adb shell input tap $((W/2)) $((H/2))
-  shot "7-world-$world" 2
+  cat > /tmp/zipplop.xml <<XML
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+  <int name="best" value="123" />
+  <int name="coins" value="77" />
+  <string name="skin">$1</string>
+  <boolean name="own_$1" value="true" />
+  <int name="mission" value="1" />
+  <int name="progress" value="2" />
+</map>
+XML
+  adb push /tmp/zipplop.xml /data/local/tmp/zipplop.xml >/dev/null
+  adb shell run-as $PKG mkdir -p shared_prefs
+  adb shell run-as $PKG cp /data/local/tmp/zipplop.xml shared_prefs/zipplop.xml
+}
+
+size
+note "Device: $(adb shell getprop ro.product.model | tr -d '\r'), API $(adb shell getprop ro.build.version.sdk | tr -d '\r'), ${W}x${H}"
+
+# 1. Upgrade from the previous release, keeping saved data
+if [ -f old/app-debug.apk ]; then
+  adb install -r old/app-debug.apk >/dev/null
+  start; write_prefs KING; start; tap_center; sleep 3
+  note "Memory v0.6 in game: $(pss) KB PSS"
+  adb shell am force-stop $PKG
+  adb install -r $APK >/dev/null
+  start; shot upgrade-menu 1
+  if prefs | grep -q 'name="coins" value="77"' && prefs | grep -q 'name="best" value="123"' && prefs | grep -q 'own_KING'; then
+    note "PASS upgrade over v0.6 kept saved data"
+  else note "FAIL saved data changed after upgrade"; prefs; exit 1; fi
+else
+  note "SKIPPED upgrade test: previous APK not available"
+  adb install -r $APK >/dev/null
+fi
+
+# 2. Every skin in game, then memory
+for skin in LIME SKY VIOLET ROSE KING; do
+  write_prefs $skin; start; tap_center; shot skin-$skin 2
 done
-true
+note "Memory new build in game: $(pss) KB PSS"
+
+# 3. Pause (back button), shop, game over
+adb shell input keyevent BACK; shot screen-pause 2
+tap_center; sleep 1
+start; adb shell input tap $((W/2)) $(up 150); shot screen-shop 2
+start; tap_center; sleep 1
+adb shell input swipe $((W/2)) $((H/2)) $((W/2)) $((H/2)) 2500; shot screen-gameover 3
+
+# 4. Coins must survive the app going to the background mid run
+write_prefs LIME; start -a android.intent.action.MAIN --ez auto true; sleep 20
+adb shell input keyevent HOME; sleep 3
+coins=$(prefs | grep -o 'name="coins" value="[0-9]*"' | grep -o '[0-9]*"' | tr -d '"')
+if [ "${coins:-0}" -gt 77 ]; then note "PASS coins saved on background (77 -> $coins)"
+else note "FAIL coins not saved on background ($coins)"; exit 1; fi
+
+# 5. Screen sizes and all four worlds
+for cfg in 480x800:240 720x1280:320 1080x2400:420 1600x2560:320; do
+  adb shell wm size ${cfg%:*}; adb shell wm density ${cfg#*:}; sleep 3; size
+  for world in 0 1 2 3; do
+    start --ei world $world
+    [ $world = 0 ] && shot size-${cfg%:*}-menu 1
+    tap_center; shot size-${cfg%:*}-world$world 2
+  done
+  note "PASS size ${cfg%:*}: menu and 4 worlds ran without crash"
+done
+adb shell wm size reset; adb shell wm density reset; sleep 3; size
+
+# 6. Long session played by the built-in test player
+adb logcat -c
+start --ez auto true
+for i in $(seq 1 20); do
+  shot long-$i 30
+  if [ $((i % 2)) = 0 ]; then note "minute $((i / 2)): $(pss) KB PSS"; fi
+done
+adb logcat -d | grep PERF | sed 's/.*PERF *: //' > shots/perf.txt
+note "PASS 10 minute session without crash ($(wc -l < shots/perf.txt) stat lines)"
+note "last: $(tail -1 shots/perf.txt)"
