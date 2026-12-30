@@ -69,10 +69,10 @@ def spots(rng, width, count, jitter=0.42):
 
 # sky colours from the zenith to the horizon, sun or moon, its height, cloud shade, cloud light
 SKIES = {
-    "forest": (("2f79c4", "62acd8", "b9dfd2", "f6efc2"), "fff6c9", 0.2, "a9cfdc", "ffffff"),
+    "forest": (("2f79c4", "62acd8", "b9dfd2", "f6efc2"), "fff6c9", 0.31, "a9cfdc", "ffffff"),
     "sunset": (("34215f", "8a3f7e", "e9706a", "ffd07a"), "fff0b0", 0.47, "6b3474", "ffab7a"),
-    "night":  (("02041a", "0b1644", "1d3574", "3f679c"), "f2f6ff", 0.2, "16255a", "6f8cc8"),
-    "snow":   (("4d7fb8", "83b0d8", "c3ddee", "f4f6fb"), "ffffff", 0.2, "a9c4e0", "ffffff"),
+    "night":  (("02041a", "0b1644", "1d3574", "3f679c"), "f2f6ff", 0.31, "16255a", "6f8cc8"),
+    "snow":   (("4d7fb8", "83b0d8", "c3ddee", "f4f6fb"), "ffffff", 0.31, "a9c4e0", "ffffff"),
 }
 
 def sky(name):
@@ -309,7 +309,7 @@ def arch(c, rng, x, base, w, h, dark, light):
         c.polygon([at(bw * 0.18, -bh / 2), at(bw / 2, -bh / 2), at(bw / 2, bh / 2), at(bw * 0.18, bh / 2)], mix(dark, light, 0.75))
         c.line([at(-bw / 2, bh / 2), at(bw / 2, bh / 2)], mix(dark, light, 1.0), 2)
         for _ in range(9):
-            c.stamp("dab", mix(dark, light, rng.uniform(0.0, 0.9)), *at(rng.uniform(-0.4, 0.4) * bw, rng.uniform(-0.35, 0.35) * bh), rng.uniform(5, 11), rng.uniform(0, 180))
+            c.stamp("dab", mix(dark, light, rng.uniform(0.3, 0.6)), *at(rng.uniform(-0.35, 0.35) * bw, rng.uniform(-0.3, 0.3) * bh), rng.uniform(4, 8), rng.uniform(0, 180))
     post = w * 0.2
     for side in (-1, 1):
         for i in range(int(h * 0.62 / 24)):

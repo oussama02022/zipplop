@@ -43,8 +43,9 @@ class Environment(sprites: TextureAtlas) : Disposable {
     private val queued = BooleanArray(THEMES.size)
 
     private val hazes = arrayOf(
-        Color.valueOf("dcefd8"), Color.valueOf("f7b28c"), Color.valueOf("33508c"), Color.valueOf("eef5ff"),
+        Color.valueOf("dcefd8"), Color.valueOf("f7b28c"), Color.valueOf("33508c"), Color.valueOf("8fb0d8"),
     )
+    private val hazeStrength = floatArrayOf(0.26f, 0.26f, 0.26f, 0.44f)
 
     private fun files(i: Int) = listOf("sky", "far", "mid", "near").map { "${THEMES[i].name}_$it.png" }
     private fun atlasFile(i: Int) = "env_${THEMES[i].name}.atlas"
@@ -146,7 +147,8 @@ class Environment(sprites: TextureAtlas) : Disposable {
         val to = hazes[current]
         val t = if (old != null) smooth(mix) else 1f
         batch.setColor(
-            MathUtils.lerp(from.r, to.r, t), MathUtils.lerp(from.g, to.g, t), MathUtils.lerp(from.b, to.b, t), 0.26f,
+            MathUtils.lerp(from.r, to.r, t), MathUtils.lerp(from.g, to.g, t), MathUtils.lerp(from.b, to.b, t),
+            MathUtils.lerp(hazeStrength[previous], hazeStrength[current], t),
         )
         batch.draw(haze, 0f, 0f, w, ground + 60f)
 

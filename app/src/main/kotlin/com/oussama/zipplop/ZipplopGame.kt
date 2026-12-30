@@ -18,7 +18,7 @@ import com.badlogic.gdx.math.MathUtils
 import com.badlogic.gdx.utils.ScreenUtils
 import com.badlogic.gdx.utils.viewport.ExtendViewport
 
-class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
+class ZipplopGame(private val startWorld: Int = 0, private val tourSeconds: Int = 0) : ApplicationAdapter() {
     private lateinit var shapes: ShapeRenderer
     private lateinit var batch: SpriteBatch
     private lateinit var font: BitmapFont
@@ -336,7 +336,8 @@ class ZipplopGame(private val startWorld: Int = 0) : ApplicationAdapter() {
         trail.removeAll { it.life <= 0f }
         bounce = maxOf(0f, bounce - dt * 4f)
         shake = maxOf(0f, shake - dt * 30f)
-        val wanted = (score / 10 + startWorld) % THEMES.size
+        val toured = if (tourSeconds > 0) (clock / tourSeconds).toInt() else 0
+        val wanted = (score / 10 + startWorld + toured) % THEMES.size
         if (wanted != world1) {
             previousWorld = world1
             world1 = wanted

@@ -53,6 +53,14 @@ for size in 1080x1920 1080x2400 1080x2640 1600x2560; do
   adb shell dumpsys meminfo $PKG | grep -E "TOTAL|Graphics|GL mtrack" > "shots/memory-$size.txt" || true
 done
 
+# Tour all worlds twice: cross-fades, loading and unloading
+adb shell wm size reset
+adb shell am force-stop $PKG
+adb shell am start -W -n $PKG/.MainActivity --ei tour 5; sleep 3
+read W H < <(adb shell wm size | tail -1 | grep -o '[0-9]*x[0-9]*' | tr x ' ')
+adb shell input tap $((W/2)) $((H/2))
+for i in $(seq -w 1 20); do shot "8-tour-$i" 1; done
+
 # A long jump session with the world fading in and out keeps running
 adb shell wm size reset
 adb shell am force-stop $PKG
