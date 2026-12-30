@@ -1,0 +1,32 @@
+name: Render art
+
+on:
+  push:
+    branches: ["art/**"]
+    paths: ["art/**", ".github/workflows/art.yml"]
+  workflow_dispatch:
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 libgl1 > /dev/null
+      - run: pip install --quiet "bpy==4.5.*" numpy pillow
+      - run: python art/render.py out
+      - name: Publish renders to the "art-renders" branch
+        if: always()
+        run: |
+          [ -d out ] || exit 0
+          cd out
+          rm -rf raw
+          git init -q -b art-renders
+          git add .
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Renders of $GITHUB_SHA"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" art-renders
