@@ -1,4 +1,5 @@
-"""Paints the hero, platforms, pickups and effects into one atlas (original art, generated).
+"""Paints the platforms, pickups and effects into one atlas (original art, generated).
+The hero is painted by mascot.py.
 
 Sizes are 2 px per world unit or better. The key light comes from the upper right,
 matching the painted sun. See docs/VISUAL_ART_DIRECTION.md.
@@ -42,108 +43,6 @@ def S(*v): return [n * SS for n in v]
 def ellipse(d, cx, cy, rx, ry, fill): d.ellipse(S(cx - rx, cy - ry, cx + rx, cy + ry), fill=fill)
 def poly(d, pts, fill): d.polygon([(x * SS, y * SS) for x, y in pts], fill=fill)
 def line(d, pts, fill, width): d.line([(x * SS, y * SS) for x, y in pts], fill=fill, width=int(width * SS), joint="curve")
-
-# ---------------------------------------------------------------- hero
-
-def jelly_shape(x, y, s=128):
-    """Signed 'radius' of a squat droplet: below 1 is inside."""
-    u = (x - s / 2) / (s / 2 - 3)
-    v = (y - s / 2) / (s / 2 - 3)
-    # rounder top, flatter and slightly wider bottom
-    ry = np.where(v > 0, 1.0 - 0.07 * u * u, 1.0)
-    p = np.where(v > 0, 2.6, 2.05)
-    return (np.abs(u) ** p + np.abs(v / ry) ** p) ** (1 / p), u, v
-
-def jelly_body():
-    """Grey, tinted per skin in the game: translucent gummy shading."""
-    x, y = grid(128, 128)
-    r, u, v = jelly_shape(x, y)
-    base = 0.80 - 0.16 * np.clip((-u * 0.6 + v * 0.3), 0, 1) - 0.06 * v
-    # light passes through and pools opposite the key light
-    pool = np.exp(-(((u + 0.22) / 0.55) ** 2 + ((v - 0.56) / 0.30) ** 2)) * 0.34
-    core = np.exp(-(((u + 0.05) / 0.6) ** 2 + ((v + 0.05) / 0.55) ** 2)) * 0.06
-    edge = np.clip((r - 0.70) / 0.28, 0, 1) ** 1.6 * 0.36
-    rim = np.clip((r - 0.86) / 0.12, 0, 1) * np.clip(u * 0.8 - v * 0.6, 0, 1) * 0.5
-    g = (base + pool - core - edge + rim) * 255
-    alpha = np.clip((1 - r) * 62, 0, 1)
-    return from_array(np.dstack([g, g, g]), alpha)
-
-def jelly_gloss():
-    """White highlights and inner bubbles, never tinted."""
-    x, y = grid(128, 128)
-    r, u, v = jelly_shape(x, y)
-    def blob(cx, cy, rx, ry, angle, sharp=2.0):
-        c, s = math.cos(angle), math.sin(angle)
-        du, dv = u - cx, v - cy
-        return np.exp(-(((du * c + dv * s) / rx) ** 2 + ((-du * s + dv * c) / ry) ** 2) ** sharp)
-    a = blob(0.36, -0.55, 0.25, 0.13, 0.55, 3) * 0.95
-    a += blob(0.63, -0.28, 0.07, 0.07, 0, 3) * 0.9
-    a += blob(-0.55, 0.50, 0.20, 0.06, 0.72, 2) * 0.35
-    # crescent of reflected light under the top edge
-    a += np.clip(1 - np.abs(r - 0.90) / 0.045, 0, 1) * np.clip(u * 0.55 - v * 0.85, 0, 1) * 0.55
-    for cx, cy, br in ((-0.52, 0.10, 0.075), (-0.34, 0.66, 0.045), (0.55, 0.50, 0.055)):
-        d = np.hypot(u - cx, v - cy) / br
-        a += np.clip(1 - np.abs(d - 0.8) / 0.3, 0, 1) * 0.35 + blob(cx + br * 0.3, cy - br * 0.35, br * 0.3, br * 0.3, 0) * 0.6
-    return flat((255, 255, 255), np.clip(a, 0, 1) * np.clip((1 - r) * 40, 0, 1))
-
-def tuft():
-    """The curled tip on the head: Zipplop's signature. Grey, tinted like the body."""
-    img, d = canvas(64, 64)
-    pts = []
-    for i in range(41):  # a tapering curl from the head up and over to the right
-        t = i / 40
-        x = (1 - t) ** 3 * 28 + 3 * (1 - t) ** 2 * t * 20 + 3 * (1 - t) * t * t * 34 + t ** 3 * 50
-        y = (1 - t) ** 3 * 62 + 3 * (1 - t) ** 2 * t * 24 + 3 * (1 - t) * t * t * 2 + t ** 3 * 22
-        pts.append((x, y, 13 * (1 - t) + 4.5 * t))
-    for x, y, r in pts: ellipse(d, x, y, r, r, (150, 150, 150, 255))
-    for x, y, r in pts: ellipse(d, x + r * 0.22, y - r * 0.22, r * 0.72, r * 0.72, (205, 205, 205, 255))
-    for x, y, r in pts[8:36]: ellipse(d, x + r * 0.45, y - r * 0.45, r * 0.22, r * 0.22, (250, 250, 250, 255))
-    return down(img)
-
-def eye():
-    img, d = canvas(36, 44)
-    ellipse(d, 18, 22, 17, 21, (40, 30, 50, 120))
-    ellipse(d, 18, 21.5, 15.5, 19.5, (226, 232, 244, 255))
-    ellipse(d, 19, 23, 13.5, 16.5, (255, 255, 255, 255))
-    return down(img)
-
-def pupil():
-    img, d = canvas(24, 28)
-    ellipse(d, 12, 14, 11, 13, (28, 20, 44, 255))
-    ellipse(d, 12, 18, 7.5, 7, (74, 58, 116, 255))
-    ellipse(d, 15.5, 8.5, 4.2, 4.6, (255, 255, 255, 255))
-    ellipse(d, 8, 19, 2, 2, (255, 255, 255, 220))
-    return down(img)
-
-def stroke(w, h, paths, width, color=(34, 22, 44, 255)):
-    img, d = canvas(w, h)
-    for pts in paths:
-        line(d, pts, color, width)
-        for x, y in (pts[0], pts[-1]): ellipse(d, x, y, width / 2, width / 2, color)
-    return down(img)
-
-def eye_closed():
-    return stroke(36, 44, [[(6, 22), (11, 26), (18, 28), (25, 26), (30, 22)]], 4.5)
-
-def eye_dizzy():
-    return stroke(36, 44, [[(7, 11), (29, 33)], [(29, 11), (7, 33)]], 5.5)
-
-def mouth_smile():
-    return stroke(40, 28, [[(9, 9), (14, 15), (20, 17), (26, 15), (31, 9)]], 4)
-
-def mouth_grit():
-    return stroke(40, 28, [[(10, 15), (16, 12), (24, 12), (30, 15)]], 4.5)
-
-def mouth_open():
-    img, d = canvas(40, 28)
-    ellipse(d, 20, 14, 9, 11, (34, 22, 44, 255))
-    ellipse(d, 20, 19, 6, 4.5, (240, 110, 130, 255))
-    return down(img)
-
-def cheek():
-    x, y = grid(32, 20)
-    a = np.exp(-(((x - 16) / 10) ** 2 + ((y - 10) / 6) ** 2) ** 1.4) * 0.6
-    return flat((255, 92, 130), a)
 
 # ---------------------------------------------------------------- platforms
 
@@ -448,10 +347,7 @@ def bleed(img):
     return Image.fromarray(np.dstack([out, a[..., 3]]).astype(np.uint8), "RGBA")
 
 def regions():
-    yield "jelly", jelly_body()
-    yield "gloss", jelly_gloss()
-    for f in (tuft, eye, pupil, eye_closed, eye_dizzy, mouth_smile, mouth_grit, mouth_open, cheek,
-              coin, glow, sparkle, haze, ray, leaf, flake):
+    for f in (coin, glow, sparkle, haze, ray, leaf, flake):
         yield f.__name__, f()
     for power in ORBS: yield f"orb_{power.lower()}", orb(power)
     for i, world in enumerate(LOOKS):
@@ -463,7 +359,7 @@ def pack(items, out, name, width, height):
     """Packs pictures on shelves, tallest first, and writes a libGDX atlas."""
     items = sorted(items, key=lambda r: (-r[1].height, -r[1].width, r[0]))
     page = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-    mipmaps = name == "sprites"
+    mipmaps = name in ("sprites", "mascot")
     lines = [f"{os.path.basename(name)}.png", f"size:{width},{height}", "format:RGBA8888",
              "filter:MipMapLinearLinear,Linear" if mipmaps else "filter:Linear,Linear", "repeat:none"]
     x = y = PAD

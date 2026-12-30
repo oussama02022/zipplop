@@ -13,24 +13,13 @@ private const val PILLAR_BOTTOM = -270f // below the screen on the tallest phone
 private const val CAP_HEIGHT = 64f
 private const val CAP_SURFACE = 17f // walking surface, measured from the top of the cap
 
-/** The hero, platforms and pickups (see tools/sprites.py). Scenery around them is in Environment. */
+/** Platforms and pickups (see tools/sprites.py). Scenery around them is in Environment. */
 class Scenery : Disposable {
     val atlas = TextureAtlas(Gdx.files.internal("sprites.atlas"))
 
     private fun region(name: String): TextureRegion =
         atlas.findRegion(name) ?: error("Missing sprite: $name")
 
-    private val jellyBody = region("jelly")
-    private val jellyGloss = region("gloss")
-    private val tuft = region("tuft")
-    private val eye = region("eye")
-    private val pupil = region("pupil")
-    private val eyeClosed = region("eye_closed")
-    private val eyeDizzy = region("eye_dizzy")
-    private val mouthSmile = region("mouth_smile")
-    private val mouthGrit = region("mouth_grit")
-    private val mouthOpen = region("mouth_open")
-    private val cheek = region("cheek")
     private val coin = region("coin")
     private val glow = region("glow")
     private val sparkle = region("sparkle")
@@ -78,37 +67,6 @@ class Scenery : Disposable {
             y -= height
             from = 0f
         }
-    }
-
-    fun jelly(batch: SpriteBatch, x: Float, y: Float, squash: Float, body: Color, showTuft: Boolean, sway: Float) {
-        val w = 50f + 28f * squash
-        val h = 50f - 23f * squash
-        batch.color = body
-        if (showTuft) batch.draw(tuft, x - 10f, y - 2f + h * 0.8f, 10f, 0f, 23f, 23f, 1f, 1f, sway)
-        batch.draw(jellyBody, x - w / 2, y - 2f, w, h)
-        batch.color = Color.WHITE
-        batch.draw(jellyGloss, x - w / 2, y - 2f, w, h)
-    }
-
-    fun face(batch: SpriteBatch, x: Float, y: Float, squash: Float, time: Float, lookUp: Float, dizzy: Boolean, charging: Boolean) {
-        val h = 46f - 22f * squash
-        val eyeY = y + h * 0.55f
-        val open = 1f - 0.35f * maxOf(0f, squash) - if (charging) 0.15f else 0f
-        val blink = time % 3f > 2.87f
-        for (dx in floatArrayOf(-8f, 10f)) {
-            when {
-                dizzy -> center(batch, eyeDizzy, x + dx, eyeY, 13f, 16f)
-                blink -> center(batch, eyeClosed, x + dx, eyeY, 14f, 17f)
-                else -> {
-                    center(batch, eye, x + dx, eyeY, 14.5f, 17.5f * open)
-                    center(batch, pupil, x + dx + 1.5f, eyeY + lookUp * 2.5f * open, 9f, 10.5f * open)
-                }
-            }
-        }
-        center(batch, cheek, x - 15f, y + h * 0.32f, 12f, 7.5f)
-        center(batch, cheek, x + 18f, y + h * 0.32f, 12f, 7.5f)
-        val mouth = if (dizzy || lookUp != 0f) mouthOpen else if (charging) mouthGrit else mouthSmile
-        center(batch, mouth, x + 1f, y + h * 0.24f, 15f, 10.5f)
     }
 
     private fun center(batch: SpriteBatch, r: TextureRegion, x: Float, y: Float, w: Float, h: Float) {

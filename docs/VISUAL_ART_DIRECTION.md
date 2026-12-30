@@ -49,11 +49,15 @@ Gold is reserved for reward (coins, perfect landing, best score).
 - **Snow / ice:** blue shadows, soft rounded drifts, hanging icicles.
 
 ## 6. Character design
-- Silhouette: a squat droplet with a curled **top tuft**, readable at 48 px. The tuft follows the wobble.
-- Large eyes with dark iris and two catchlights; blush cheeks; mouth changes with state.
-- States: idle (breathing, blinking), charging (determined squint), airborne (open mouth),
-  falling or dead (dizzy).
-- Skins only change hue and hat. A hat replaces the tuft.
+- Silhouette: a squat droplet with a curled **top tuft**, readable at 56 px.
+- Painted as separate layers (base, shadow, inner light, rim, gloss, outline, halo) tinted from one colour,
+  so every skin and power shares the same hue-shifted gradients. Outline and halo keep it readable in all worlds.
+- A 10x10 mesh gives squash, stretch, lean, tilt and jiggle; the tuft, hats and bubbles lag on springs.
+- Large eyes with coloured iris, eyelids for mood, blush cheeks, brows only when the mood needs them.
+- States: breathing, blinking, looking around, wind-up, stretch, landing squash and rebound, one reaction
+  per power, perfect landing, damage, falling, saved, victory, dizzy.
+- Skins only change hue and hat. A hat replaces the tuft, except the glasses.
+- Visual only: hitboxes and physics do not depend on any of it.
 
 ## 7. Environment detail standard
 Every platform has: a world-specific cap, an overhang shadow, block structure, and at least two kinds

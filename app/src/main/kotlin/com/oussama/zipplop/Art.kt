@@ -4,7 +4,7 @@ import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer
 import com.badlogic.gdx.math.MathUtils
 
-/** Simple shapes: HUD, hats and the parts that are not painted yet. */
+/** Simple shapes: HUD and the parts that are not painted yet. */
 class Art(private val s: ShapeRenderer) {
     private val tmp = Color()
 
@@ -50,39 +50,6 @@ class Art(private val s: ShapeRenderer) {
         p.barrierX?.let { wall(it) }
     }
 
-    fun hat(x: Float, y: Float, squash: Float, hat: Hat) {
-        val h = 46f - 22f * squash
-        val top = y + h
-        val eyeY = y + h * 0.55f
-        when (hat) {
-            Hat.NONE -> {}
-            Hat.CAP -> {
-                color(Color.RED)
-                s.arc(x, top - 6f, 17f, 0f, 180f, 20)
-                s.rect(x, top - 7f, 27f, 5f)
-            }
-            Hat.GLASSES -> {
-                color(Color.BLACK, 0.85f)
-                roundRect(x - 19f, eyeY - 7f, 18f, 14f, 5f)
-                roundRect(x + 2f, eyeY - 7f, 18f, 14f, 5f)
-                s.rect(x - 3f, eyeY, 8f, 3f)
-            }
-            Hat.BOW -> {
-                color(Color.valueOf("e0245e"))
-                s.triangle(x + 8f, top - 2f, x - 6f, top + 9f, x - 6f, top - 11f)
-                s.triangle(x + 8f, top - 2f, x + 22f, top + 9f, x + 22f, top - 11f)
-                s.circle(x + 8f, top - 2f, 4f)
-            }
-            Hat.CROWN -> {
-                color(Color.GOLD)
-                s.rect(x - 16f, top - 4f, 32f, 9f)
-                for (dx in floatArrayOf(-16f, -5f, 6f)) s.triangle(x + dx, top + 5f, x + dx + 10f, top + 5f, x + dx + 5f, top + 18f)
-                color(Color.RED)
-                s.circle(x, top, 3f)
-            }
-        }
-    }
-
     fun progress(x: Float, y: Float, w: Float, fraction: Float) {
         color(Color.BLACK, 0.4f)
         roundRect(x - w / 2, y, w, 10f, 5f)
@@ -121,12 +88,6 @@ class Art(private val s: ShapeRenderer) {
         color(Color.valueOf("3d3d46"))
         s.rect(x - 12f, GROUND + 60f, 24f, 9f)
         s.rect(x - 12f, GROUND + BARRIER_HEIGHT - 50f, 24f, 9f)
-    }
-
-    fun shadow(x: Float, height: Float) {
-        val k = 1f / (1f + height / 90f)
-        color(Color.BLACK, 0.35f * k)
-        s.ellipse(x - 24f * k, GROUND - 5f, 48f * k, 9f * k)
     }
 
     fun powerBar(x: Float, y: Float, charge: Float) {

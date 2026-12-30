@@ -9,6 +9,7 @@ Backgrounds and scenery are here (brushes in flora.py), the hero and platforms i
 import math, random, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
+import mascot
 import sprites
 from flora import (Canvas, SS, rgb, mix, clamp, ramp, ridge, ground, rock, clump, trunk, branch, broadleaf, pine,
                    fern, grass, flower, mushroom, vine, crystal, icicle, drift)
@@ -801,4 +802,5 @@ if __name__ == "__main__":
         props(name)
         print("painted", name, flush=True)
     if not sys.argv[1:]:
-        sprites.build(OUT)  # hero, platforms, pickups, effects
+        sprites.build(OUT)  # platforms, pickups, effects
+        mascot.build(OUT)
