@@ -39,10 +39,57 @@ for i in $(seq 1 60); do
   check
   [ $((i % 12)) -eq 0 ] && shot "6-random-$i" 0
 done
-for world in 1 2 3; do
+# Every world on several screen shapes: 16:9, 20:9, 22:9 and a 16:10 tablet
+for size in 1080x1920 1080x2400 1080x2640 1600x2560; do
+  adb shell wm size $size
+  sleep 3
+  read W H < <(echo $size | tr x ' ')
+  for world in 0 1 2 3; do
+    adb shell am force-stop $PKG
+    adb shell am start -W -n $PKG/.MainActivity --ei world $world; sleep 10
+    adb shell input tap $((W/2)) $((H/2))
+    shot "7-$size-world-$world" 3
+  done
+  adb shell dumpsys meminfo $PKG | grep -E "TOTAL|Graphics|GL mtrack" > "shots/memory-$size.txt" || true
+done
+
+# Tour all worlds twice: cross-fades, loading and unloading
+adb shell wm size reset
+adb shell am force-stop $PKG
+adb shell am start -W -n $PKG/.MainActivity --ei tour 5; sleep 3
+read W H < <(adb shell wm size | tail -1 | grep -o '[0-9]*x[0-9]*' | tr x ' ')
+adb shell input tap $((W/2)) $((H/2))
+for i in $(seq -w 1 20); do shot "8-tour-$i" 1; done
+
+# Every mascot state, rendered by the game itself over each world, then a short video of real play
+for world in 0 1 2 3; do
   adb shell am force-stop $PKG
-  adb shell am start -W -n $PKG/.MainActivity --ei world $world; sleep 10
+  adb shell am start -W -n $PKG/.MainActivity --ei world $world --ei showcase 1; sleep 10
+  shot "9-mascot-$world-a" 1
+  shot "9-mascot-$world-b" 1
+done
+adb shell am force-stop $PKG
+adb shell am start -W -n $PKG/.MainActivity; sleep 10
+read W H < <(adb shell wm size | tail -1 | grep -o '[0-9]*x[0-9]*' | tr x ' ')
+adb shell input tap $((W/2)) $((H/2))
+adb shell screenrecord --size 720x1560 --time-limit 25 /sdcard/play.mp4 &
+for ms in 150 300 450 600 350 250 500 400; do
+  sleep 1
+  adb shell input swipe $((W/2)) $((H/2)) $((W/2)) $((H/2)) $ms
   adb shell input tap $((W/2)) $((H/2))
-  shot "7-world-$world" 2
+  check
+done
+wait
+adb pull /sdcard/play.mp4 shots/play.mp4 || true
+
+# A long jump session with the world fading in and out keeps running
+adb shell wm size reset
+adb shell am force-stop $PKG
+adb shell am start -W -n $PKG/.MainActivity --ei world 3; sleep 10
+read W H < <(adb shell wm size | tail -1 | grep -o '[0-9]*x[0-9]*' | tr x ' ')
+for i in $(seq 1 15); do
+  adb shell input swipe $((W/2)) $((H/2)) $((W/2)) $((H/2)) $((200 + RANDOM % 500))
+  sleep 1
+  check
 done
 true
