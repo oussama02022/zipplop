@@ -12,9 +12,11 @@ class MainActivity : AndroidApplication() {
             numSamples = 4 // smooth edges
             useImmersiveMode = true
         }
-        // Test builds only: the automatic test can start in any world
+        // Test builds only: the automatic test can start in any world, tour them all, or show every mascot state
         val debuggable = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         val startWorld = if (debuggable) intent.getIntExtra("world", 0) else 0
-        initialize(ZipplopGame(startWorld), config)
+        val tour = if (debuggable) intent.getIntExtra("tour", 0) else 0
+        val showcase = debuggable && intent.getIntExtra("showcase", 0) == 1
+        initialize(ZipplopGame(startWorld, tour, showcase), config)
     }
 }
