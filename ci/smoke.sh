@@ -67,12 +67,36 @@ for skin in LIME SKY VIOLET ROSE KING; do
 done
 note "Memory new build in game: $(pss) KB PSS"
 
-# 3. Pause (back button), shop, game over
-adb shell input keyevent BACK; shot screen-pause 2
-tap_center; sleep 1
+# 3. Pause (back button), resume, shop, back to menu, game over
+saw() { adb logcat -d | grep -q "PERF.*event $1"; }
+adb logcat -c
+adb shell input keyevent BACK; shot screen-pause 3
+if saw paused; then note "PASS back button pauses the game"; else note "FAIL back button did not pause"; exit 1; fi
+tap_center; sleep 1; shot screen-resumed 1
 start; adb shell input tap $((W/2)) $(up 150); shot screen-shop 2
-start; tap_center; sleep 1
-adb shell input swipe $((W/2)) $((H/2)) $((W/2)) $((H/2)) 2500; shot screen-gameover 3
+adb shell input keyevent BACK; shot screen-back-to-menu 2
+start; adb logcat -c; tap_center; sleep 1
+for i in $(seq 1 12); do
+  adb shell input swipe $((W/2)) $((H/2)) $((W/2)) $((H/2)) $((150 + i * 170)); sleep 3
+  saw dead && break
+done
+if saw dead; then shot screen-gameover 1; note "PASS game over screen reached"; else note "FAIL could not reach game over"; exit 1; fi
+
+# Same measurement on v0.6 and on this build: idle in each world, 25 seconds
+fps() { # world
+  adb logcat -c; start --ei world $1; tap_center; sleep 22
+  adb logcat -d | grep "PERF.*fps=" | tail -3 | sed 's/.*fps=\([0-9]*\).*/\1/' | awk '{s+=$1; n++} END {if (n) printf "%.1f", s/n; else print "?"}'
+}
+if [ -f baseline/app-debug.apk ]; then
+  adb uninstall $PKG >/dev/null; adb install baseline/app-debug.apk >/dev/null
+  for w in 0 1 2 3; do old[$w]=$(fps $w); done
+  old_mem=$(pss)
+  adb install -r $APK >/dev/null
+  for w in 0 1 2 3; do note "A/B world $w: v0.6 ${old[$w]} fps, new $(fps $w) fps"; done
+  note "A/B memory: v0.6 $old_mem KB, new $(pss) KB"
+else
+  note "SKIPPED A/B comparison: no baseline APK"
+fi
 
 # 4. Coins must survive the app going to the background mid run
 write_prefs LIME; start -a android.intent.action.MAIN --ez auto true; sleep 20

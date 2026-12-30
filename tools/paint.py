@@ -116,7 +116,7 @@ def sky(name, v):
     y, x = np.mgrid[0:h, 0:w].astype(np.float32)
     t = np.clip(y / (h * 0.72), 0, 1)[..., None] ** 1.3
     a = np.array(top) * (1 - t) + np.array(hor) * t
-    sx, sy = w * 0.74, h * (0.2 if name in ("night", "forest", "snow") else 0.36)
+    sx, sy = w * 0.88, h * (0.235 if name in ("night", "forest", "snow") else 0.36)
     d = np.hypot(x - sx, y - sy)
     glow = np.exp(-d / 130)[..., None] * 0.75
     a = a * (1 - glow) + np.array(sun) * glow

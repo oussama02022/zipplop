@@ -22,6 +22,19 @@ jobs:
         with:
           name: zipplop-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Build v0.6 with a frame counter, as a performance baseline
+        continue-on-error: true
+        run: |
+          git fetch -q --depth=1 origin d21b696990b09197302be7911beb8634745b3d0d
+          git worktree add -q /tmp/v06 FETCH_HEAD
+          python3 ci/baseline.py /tmp/v06
+          (cd /tmp/v06 && gradle :app:assembleDebug -q)
+          mkdir -p baseline && cp /tmp/v06/app/build/outputs/apk/debug/app-debug.apk baseline/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: baseline-apk
+          path: baseline/app-debug.apk
+          if-no-files-found: ignore
       - name: Check 16 KB page size support
         run: |
           unzip -q app/build/outputs/apk/debug/app-debug.apk 'lib/arm64-v8a/*' 'lib/x86_64/*' -d /tmp/apk
@@ -46,6 +59,11 @@ jobs:
         with:
           name: zipplop-apk
           path: app/build/outputs/apk/debug
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: baseline-apk
+          path: baseline
       - name: Get the previous release (v0.6) for the upgrade test
         continue-on-error: true
         uses: actions/download-artifact@v4
