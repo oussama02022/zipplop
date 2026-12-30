@@ -2,7 +2,6 @@ package com.oussama.zipplop
 
 import com.badlogic.gdx.ApplicationAdapter
 import com.badlogic.gdx.Gdx
-import com.badlogic.gdx.Input
 import com.badlogic.gdx.audio.Music
 import com.badlogic.gdx.graphics.GL20
 import com.badlogic.gdx.graphics.Texture
@@ -106,7 +105,6 @@ class ZipplopGame(
         val saved = Gdx.app.getPreferences("zipplop")
         coins = saved.getInteger("coins", 0)
         skin = Skin.values().firstOrNull { it.name == saved.getString("skin", "LIME") } ?: Skin.LIME
-        Gdx.input.setCatchKey(Input.Keys.BACK, true)
         mission = Mission.values()[saved.getInteger("mission", 0) % Mission.values().size]
         progress = saved.getInteger("progress", 0)
         for (name in listOf("jump", "land", "perfect", "burn", "power", "die", "coin")) {
@@ -170,6 +168,12 @@ class ZipplopGame(
 
     private fun play(name: String) {
         if (!muted) sounds[name]?.play(0.7f)
+    }
+
+    private fun popup(text: String, px: Float, py: Float, color: Color) {
+        var y = py
+        while (popups.any { kotlin.math.abs(it.y - y) < 28f && kotlin.math.abs(it.x - px) < 180f }) y += 28f
+        popups.add(Popup(text, px, y, color))
     }
 
     private fun burst(px: Float, py: Float, color: Color, count: Int) {
@@ -241,6 +245,7 @@ class ZipplopGame(
         state = State.PAUSED
         shake = 0f
         save()
+        if (stats) Gdx.app.log("PERF", "event paused")
     }
 
     // Called when the app goes to the background: never lose coins or progress
@@ -249,7 +254,8 @@ class ZipplopGame(
         save()
     }
 
-    private fun backKey() {
+    /** The system back button or gesture (called on the game thread). */
+    fun back() {
         when {
             state == State.SHOP -> state = State.MENU
             state == State.MENU -> Gdx.app.exit()
@@ -298,7 +304,6 @@ class ZipplopGame(
     private fun update(dt: Float) {
         clock += dt
         fade = maxOf(0f, fade - dt * 3f)
-        if (Gdx.input.isKeyJustPressed(Input.Keys.BACK)) backKey()
         val pressedSound = soundButton()
         if (state == State.PAUSED) {
             if (!pressedSound && Gdx.input.justTouched()) state = resumeState
@@ -362,7 +367,7 @@ class ZipplopGame(
         trail.removeAll { it.life <= 0f }
         bounce = maxOf(0f, bounce - dt * 4f)
         shake = maxOf(0f, shake - dt * 30f)
-        val wanted = (score / 10 + startWorld) % THEMES.size
+        val wanted = (score / POINTS_PER_WORLD + startWorld) % THEMES.size
         if (wanted != world1) {
             previousWorld = world1
             world1 = wanted
@@ -401,7 +406,7 @@ class ZipplopGame(
         y = GROUND
         state = State.IDLE
         burst(x, y, Color.WHITE, 30)
-        popups.add(Popup("SAVED!", x, y + 100f, Color.WHITE))
+        popup("SAVED!", x, y + 100f, Color.WHITE)
         play("power")
     }
 
@@ -410,7 +415,7 @@ class ZipplopGame(
         progress += amount
         if (progress < mission.goal) return
         coins += MISSION_REWARD
-        popups.add(Popup("MISSION DONE +$MISSION_REWARD COINS", x, y + 150f, Color.GOLD))
+        popup("MISSION DONE +$MISSION_REWARD COINS", x, y + 150f, Color.GOLD)
         play("perfect")
         progress = 0
         mission = Mission.values()[(mission.ordinal + 1) % Mission.values().size]
@@ -421,7 +426,7 @@ class ZipplopGame(
         p.coin = false
         coins++
         burst(p.x, GROUND + 38f, Color.GOLD, 8)
-        popups.add(Popup("+1 COIN", p.x, GROUND + 70f, Color.GOLD))
+        popup("+1 COIN", p.x, GROUND + 70f, Color.GOLD)
         play("coin")
         advance(Mission.COINS)
     }
@@ -439,7 +444,7 @@ class ZipplopGame(
                     p.barrierX = null
                     power = null
                     score += 1
-                    popups.add(Popup("BURN! +1", wall, y + 60f, Color.ORANGE))
+                    popup("BURN! +1", wall, y + 60f, Color.ORANGE)
                     shake = 8f
                     burst(wall, y, Color.ORANGE, 30)
                     play("burn")
@@ -484,13 +489,13 @@ class ZipplopGame(
             val points = minOf(1 + combo, 5)
             score += points
             advance(Mission.PERFECT)
-            popups.add(Popup(if (combo > 1) "PERFECT x$combo  +$points" else "PERFECT +$points", x, y + 80f, Color.GOLD))
+            popup(if (combo > 1) "PERFECT x$combo  +$points" else "PERFECT +$points", x, y + 80f, Color.GOLD)
             burst(x, y, Color.GOLD, 20)
             play("perfect")
         } else {
             combo = 0
             score += 1
-            popups.add(Popup("+1", x, y + 80f, Color.WHITE))
+            popup("+1", x, y + 80f, Color.WHITE)
             burst(x, y, Color.LIGHT_GRAY, 6)
             play("land")
         }
@@ -499,7 +504,7 @@ class ZipplopGame(
             power = it
             uses = if (it == Power.MAGNET) 5 else 3
             p.orb = null
-            popups.add(Popup("${it.name}!", x, y + 120f, it.color))
+            popup("${it.name}!", x, y + 120f, it.color)
             burst(x, y + 30f, it.color, 16)
             play("power")
         }
@@ -515,7 +520,7 @@ class ZipplopGame(
         if (p.kind == Kind.SPRING) {
             val target = platforms[current + 1]
             startJump(target.x - x, 230f)
-            popups.add(Popup("BOING!", x, y + 130f, Color.RED))
+            popup("BOING!", x, y + 130f, Color.RED)
         }
     }
 
@@ -525,6 +530,7 @@ class ZipplopGame(
         combo = 0
         save()
         play("die")
+        if (stats) Gdx.app.log("PERF", "event dead")
         if (score > best) {
             newBest = true
             best = score
@@ -594,6 +600,11 @@ class ZipplopGame(
         for (p in platforms) if (p.drop <= 900f) {
             val px = p.x + art.shake(p, clock)
             scenery.platform(batch, p, rockTint, grassTint, snow, px, art.sink(p))
+            p.orb?.let {
+                scenery.lightsOn(batch)
+                scenery.glow(batch, p.x, scenery.orbY(p, clock), 46f + 4f * MathUtils.sin(clock * 6f), it.color, 0.45f)
+                scenery.lightsOff(batch)
+            }
             scenery.props(batch, p, clock, px, art.sink(p))
         }
         for (d in trail) scenery.dot(batch, d.x, d.y, 130f * d.life, 130f * d.life, color, d.life * 1.6f)
@@ -627,7 +638,6 @@ class ZipplopGame(
         }
         scenery.lightsOn(batch)
         for (p in platforms) {
-            p.orb?.let { scenery.glow(batch, p.x, scenery.orbY(p, clock), 52f + 4f * MathUtils.sin(clock * 6f), it.color, 0.55f) }
             if (p.coin) scenery.glow(batch, p.x, GROUND + 38f, 28f, Color.GOLD, 0.25f)
         }
         power?.let { scenery.glow(batch, x, y + 22f, 66f, it.color, 0.6f) }
@@ -666,7 +676,14 @@ class ZipplopGame(
         world.apply()
         batch.projectionMatrix = world.camera.combined
         batch.begin()
-        for (q in popups) text(q.text, q.x, q.y, 24f, q.color, minOf(1f, q.life * 2f))
+        for (q in popups) {
+            font.data.setScale(24f / 64f)
+            layout.setText(font, q.text)
+            val half = layout.width / 2 + 10f
+            val view = world.worldWidth / 2
+            val px = MathUtils.clamp(q.x, cameraX - view + half, maxOf(cameraX - view + half, cameraX + view - half))
+            text(q.text, px, q.y, 24f, q.color, minOf(1f, q.life * 2f))
+        }
         batch.end()
 
         hud.apply(true)

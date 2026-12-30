@@ -8,7 +8,7 @@ const val JUMP_HEIGHT = 170f
 const val BARRIER_HEIGHT = 260f
 
 enum class Power(val color: Color) {
-    FIRE(Color.ORANGE), RUBBER(Color.PINK), ICE(Color.CYAN), SHIELD(Color.WHITE), MAGNET(Color.MAGENTA)
+    FIRE(Color.ORANGE), RUBBER(Color.PINK), ICE(Color.CYAN), SHIELD(Color.valueOf("9fd4ff")), MAGNET(Color.MAGENTA)
 }
 
 enum class Kind { NORMAL, CRUMBLE, SPRING }
@@ -19,6 +19,7 @@ enum class Mission(val title: String, val goal: Int) {
 
 const val CRUMBLE_TIME = 1.8f
 const val MISSION_REWARD = 10
+const val POINTS_PER_WORLD = 30
 
 enum class State { MENU, SHOP, IDLE, CHARGING, JUMPING, FALLING, DEAD, PAUSED }
 
@@ -57,7 +58,7 @@ class Popup(val text: String, val x: Float, var y: Float, val color: Color, var 
 
 class TrailDot(val x: Float, val y: Float, var life: Float = 0.25f)
 
-// One world every 10 points. Its painted layers are <name>_sky/far/mid/near.png
+// One world every POINTS_PER_WORLD points. Its painted layers are <name>_sky/far/mid/near.png
 class Theme(val name: String, val rock: Color, val grass: Color, val weather: Int, val snow: Float = 0f)
 
 val THEMES = listOf(
